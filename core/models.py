@@ -1,6 +1,6 @@
 """Modelos de datos de CeroRastro."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -20,3 +20,19 @@ class InstalledProgram:
     @property
     def can_uninstall(self) -> bool:
         return bool(self.uninstall_string.strip() or self.quiet_uninstall_string.strip())
+
+
+@dataclass
+class LeftoverItem:
+    kind: str
+    path: str
+    size_bytes: int = 0
+    detail: str = ""
+    checked: bool = True
+
+
+@dataclass
+class DeleteResult:
+    deleted: int = 0
+    failed: list[str] = field(default_factory=list)
+    pending_reboot: list[str] = field(default_factory=list)
