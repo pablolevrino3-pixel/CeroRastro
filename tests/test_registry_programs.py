@@ -1,5 +1,6 @@
 from core.models import InstalledProgram
 from core.registry_programs import (
+    programs_signature,
     entry_to_program,
     format_size,
     list_installed_programs,
@@ -66,3 +67,14 @@ def test_list_installed_programs_returns_programs():
 
     assert isinstance(programs, list)
     assert all(isinstance(program, InstalledProgram) for program in programs)
+
+def test_programs_signature_detects_list_changes():
+    first = InstalledProgram(name="Foo", version="1.0")
+    same = InstalledProgram(name="Foo", version="1.0")
+    other = InstalledProgram(name="Bar")
+
+    assert programs_signature([first]) == programs_signature([same])
+    assert programs_signature([first]) != programs_signature([first, other])
+    assert programs_signature([first]) != programs_signature(
+        [InstalledProgram(name="Foo", version="2.0")]
+    )

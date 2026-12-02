@@ -92,6 +92,22 @@ def _read_values(key) -> dict:
     return values
 
 
+def programs_signature(programs: list[InstalledProgram]) -> tuple:
+    """Huella de la lista para detectar instalaciones o desinstalaciones."""
+    return tuple(
+        sorted(
+            (
+                program.name,
+                program.version,
+                program.publisher,
+                program.install_location,
+                program.uninstall_string,
+            )
+            for program in programs
+        )
+    )
+
+
 def _dedup_key(program: InstalledProgram) -> tuple:
     return (
         program.name.casefold(),

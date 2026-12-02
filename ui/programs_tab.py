@@ -1,6 +1,6 @@
 """Pestaña con todos los programas instalados."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -16,8 +16,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.formatting import format_bytes
-from core.registry_programs import format_size, list_installed_programs
+from core.registry_programs import (
+    format_size,
+    list_installed_programs,
+    programs_signature,
+)
 from ui.uninstall_flow import start_uninstall
 
 COLUMNS = ("Programa", "Editor", "Versión", "Tamaño", "Instalado", "Ubicación")
@@ -28,6 +31,7 @@ class ProgramsTab(QWidget):
         super().__init__()
         self.programs = []
         self._flow = None
+        self._signature = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(30, 26, 30, 24)
@@ -88,17 +92,38 @@ class ProgramsTab(QWidget):
 
         self.refresh()
 
+        self._timer = QTimer(self)
+        self._timer.setInterval(4000)
+        self._timer.timeout.connect(lambda: self.refresh(silent=True))
+        self._timer.start()
+
     # --- Datos ---------------------------------------------------------------
 
-    def refresh(self) -> None:
-        QApplication.setOverrideCursor(Qt.WaitCursor)
+    def refresh(self, silent: bool = False) -> None:
+        if silent and QApplication.activeModalWidget() is not None:
+            return
+        if not silent:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.programs = list_installed_programs()
+            programs = list_installed_programs()
         finally:
-            QApplication.restoreOverrideCursor()
+            if not silent:
+                QApplication.restoreOverrideCursor()
+
+        signature = programs_signature(programs)
+        if silent and signature == self._signature:
+            return
+
+        self.programs = programs
+        self._signature = signature
         self.populate()
 
     def populate(self) -> None:
+        selected = self.selected_program()
+        selected_key = (
+            (selected.name, selected.uninstall_string) if selected else None
+        )
+
         query = self.search.text().strip().casefold()
         visible = [
             program
@@ -127,6 +152,16 @@ class ProgramsTab(QWidget):
                     item.setToolTip(program.name)
                 self.table.setItem(row, column, item)
         self.table.setSortingEnabled(True)
+
+        if selected_key is not None:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 0)
+                if item is None:
+                    continue
+                program = item.data(Qt.UserRole)
+                if (program.name, program.uninstall_string) == selected_key:
+                    self.table.selectRow(row)
+                    break
 
         total = len(self.programs)
         self.count_label.setText(

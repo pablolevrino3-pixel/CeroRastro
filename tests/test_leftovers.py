@@ -80,3 +80,16 @@ def test_program_without_name_returns_empty(tmp_path):
     items = scan_leftovers(program, search_roots=[tmp_path], include_system=False)
 
     assert items == []
+
+def test_install_location_is_inferred_from_uninstall_string(tmp_path):
+    install = tmp_path / "Programs" / "Foo App"
+    install.mkdir(parents=True)
+    uninstaller = install / "uninstall.exe"
+    uninstaller.write_text("", encoding="utf-8")
+
+    program = InstalledProgram(
+        name="Foo App", uninstall_string=f'"{uninstaller}" /S'
+    )
+    items = scan_leftovers(program, search_roots=[], include_system=False)
+
+    assert any(item.kind == "folder" and item.path == str(install) for item in items)

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import winreg
 from pathlib import Path
@@ -112,6 +113,24 @@ def _add(items: list[LeftoverItem], seen: set[str], item: LeftoverItem) -> None:
     items.append(item)
 
 
+def _infer_install_location(program: InstalledProgram) -> Path | None:
+    """Deduce la carpeta desde el desinstalador cuando el registro no la trae."""
+    command = (program.uninstall_string or "").strip()
+    if not command:
+        return None
+
+    match = re.match(r'\s*"([^"]+\.exe)"', command, re.IGNORECASE)
+    if match is None:
+        match = re.match(r"\s*(\S+\.exe)", command, re.IGNORECASE)
+    if match is None:
+        return None
+
+    executable = Path(os.path.expandvars(match.group(1).strip()))
+    if executable.is_file():
+        return executable.parent
+    return None
+
+
 def _scan_folders(
     program: InstalledProgram,
     search_roots: list[Path],
@@ -119,19 +138,21 @@ def _scan_folders(
     seen: set[str],
 ) -> None:
     install_location = (program.install_location or "").strip().strip('"')
-    if install_location:
-        install_path = Path(install_location)
-        if install_path.is_dir() and is_safe_path(install_path):
-            _add(
-                items,
-                seen,
-                LeftoverItem(
-                    "folder",
-                    str(install_path),
-                    _folder_size(install_path),
-                    "Carpeta de instalación",
-                ),
-            )
+    install_path = Path(install_location) if install_location else None
+    if install_path is None or not install_path.is_dir():
+        install_path = _infer_install_location(program)
+
+    if install_path is not None and install_path.is_dir() and is_safe_path(install_path):
+        _add(
+            items,
+            seen,
+            LeftoverItem(
+                "folder",
+                str(install_path),
+                _folder_size(install_path),
+                "Carpeta de instalación",
+            ),
+        )
 
     for root in search_roots:
         if not root or not root.is_dir():

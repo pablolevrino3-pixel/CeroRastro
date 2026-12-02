@@ -1,6 +1,6 @@
 """Ventana principal de CeroRastro."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -77,5 +77,12 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         for position, button in enumerate(self.nav_buttons):
             button.setChecked(position == index)
-        if index == 2:
+        if index == 0:
+            self.programs_tab.refresh(silent=True)
+        elif index == 2:
             self.log_tab.refresh()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.WindowActivate:
+            self.programs_tab.refresh(silent=True)
