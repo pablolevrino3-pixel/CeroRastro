@@ -3,11 +3,17 @@
 import os
 import sys
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from core.elevation import is_admin, relaunch_as_admin
 from ui.main_window import MainWindow
 from ui.theme import APP_QSS
+
+
+def resource_path(relative: str) -> str:
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, relative)
 
 
 def main() -> int:
@@ -21,6 +27,10 @@ def main() -> int:
     app.setApplicationName("CeroRastro")
     app.setQuitOnLastWindowClosed(True)
     app.setStyleSheet(APP_QSS)
+
+    icon_path = resource_path(os.path.join("assets", "icon.ico"))
+    if os.path.exists(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
 
     window = MainWindow()
     window.show()

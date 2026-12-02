@@ -12,13 +12,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.cleaner_tab import CleanerTab
+from ui.log_tab import LogTab
+from ui.programs_tab import ProgramsTab
+
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("CeroRastro")
-        self.resize(1120, 720)
-        self.setMinimumSize(940, 600)
+        self.resize(1180, 760)
+        self.setMinimumSize(980, 620)
 
         central = QWidget()
         layout = QHBoxLayout(central)
@@ -27,7 +31,7 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(210)
+        sidebar.setFixedWidth(214)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(0, 0, 0, 0)
         sidebar_layout.setSpacing(0)
@@ -38,6 +42,10 @@ class MainWindow(QMainWindow):
         brand_sub.setObjectName("BrandSub")
         sidebar_layout.addWidget(brand)
         sidebar_layout.addWidget(brand_sub)
+
+        self.programs_tab = ProgramsTab()
+        self.cleaner_tab = CleanerTab()
+        self.log_tab = LogTab()
 
         self.nav_buttons: list[QPushButton] = []
         for index, label in enumerate(("Programas", "Limpiar", "Registro")):
@@ -55,9 +63,9 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(status)
 
         self.stack = QStackedWidget()
-        self.stack.addWidget(self._placeholder("Programas", "Aquí aparecerá la lista de programas instalados."))
-        self.stack.addWidget(self._placeholder("Limpiar", "Aquí aparecerá el limpiador de temporales y cachés."))
-        self.stack.addWidget(self._placeholder("Registro", "Aquí se mostrará el registro de acciones."))
+        self.stack.addWidget(self.programs_tab)
+        self.stack.addWidget(self.cleaner_tab)
+        self.stack.addWidget(self.log_tab)
 
         layout.addWidget(sidebar)
         layout.addWidget(self.stack, 1)
@@ -65,21 +73,9 @@ class MainWindow(QMainWindow):
 
         self.nav_buttons[0].setChecked(True)
 
-    def _placeholder(self, title: str, subtitle: str) -> QWidget:
-        page = QWidget()
-        page_layout = QVBoxLayout(page)
-        page_layout.setContentsMargins(32, 28, 32, 28)
-        page_layout.setSpacing(8)
-        title_label = QLabel(title)
-        title_label.setObjectName("PageTitle")
-        subtitle_label = QLabel(subtitle)
-        subtitle_label.setObjectName("PageSubtitle")
-        page_layout.addWidget(title_label)
-        page_layout.addWidget(subtitle_label)
-        page_layout.addStretch(1)
-        return page
-
     def switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
         for position, button in enumerate(self.nav_buttons):
             button.setChecked(position == index)
+        if index == 2:
+            self.log_tab.refresh()

@@ -1,0 +1,168 @@
+"""Pestaña con todos los programas instalados."""
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.formatting import format_bytes
+from core.registry_programs import format_size, list_installed_programs
+from ui.uninstall_flow import start_uninstall
+
+COLUMNS = ("Programa", "Editor", "Versión", "Tamaño", "Instalado", "Ubicación")
+
+
+class ProgramsTab(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self.programs = []
+        self._flow = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(30, 26, 30, 24)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        titles = QVBoxLayout()
+        title = QLabel("Programas instalados")
+        title.setObjectName("PageTitle")
+        subtitle = QLabel(
+            "Todo lo que Windows tiene registrado en este equipo. "
+            "Desinstala por completo, sin dejar restos."
+        )
+        subtitle.setObjectName("PageSubtitle")
+        titles.addWidget(title)
+        titles.addWidget(subtitle)
+        header.addLayout(titles, 1)
+
+        self.refresh_button = QPushButton("Actualizar")
+        self.refresh_button.clicked.connect(self.refresh)
+        header.addWidget(self.refresh_button, 0, Qt.AlignTop)
+        layout.addLayout(header)
+
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar por nombre o editor…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.populate)
+        layout.addWidget(self.search)
+
+        self.table = QTableWidget(0, len(COLUMNS))
+        self.table.setHorizontalHeaderLabels(COLUMNS)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.setSortingEnabled(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.doubleClicked.connect(self._on_double_click)
+
+        header_view = self.table.horizontalHeader()
+        header_view.setSectionResizeMode(0, QHeaderView.Stretch)
+        for column in range(1, 5):
+            header_view.setSectionResizeMode(column, QHeaderView.ResizeToContents)
+        header_view.setSectionResizeMode(5, QHeaderView.Stretch)
+        self.table.itemSelectionChanged.connect(self._update_button)
+        layout.addWidget(self.table, 1)
+
+        bottom = QHBoxLayout()
+        self.count_label = QLabel("Cargando…")
+        self.count_label.setObjectName("PageSubtitle")
+        self.uninstall_button = QPushButton("Desinstalar por completo")
+        self.uninstall_button.setObjectName("Primary")
+        self.uninstall_button.setEnabled(False)
+        self.uninstall_button.clicked.connect(self._on_uninstall)
+        bottom.addWidget(self.count_label, 1)
+        bottom.addWidget(self.uninstall_button)
+        layout.addLayout(bottom)
+
+        self.refresh()
+
+    # --- Datos ---------------------------------------------------------------
+
+    def refresh(self) -> None:
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self.programs = list_installed_programs()
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.populate()
+
+    def populate(self) -> None:
+        query = self.search.text().strip().casefold()
+        visible = [
+            program
+            for program in self.programs
+            if not query
+            or query in program.name.casefold()
+            or query in program.publisher.casefold()
+        ]
+
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(0)
+        for row, program in enumerate(visible):
+            self.table.insertRow(row)
+            values = (
+                program.name,
+                program.publisher or "—",
+                program.version or "—",
+                format_size(program.estimated_size_kb),
+                program.install_date or "—",
+                program.install_location or "—",
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column == 0:
+                    item.setData(Qt.UserRole, program)
+                    item.setToolTip(program.name)
+                self.table.setItem(row, column, item)
+        self.table.setSortingEnabled(True)
+
+        total = len(self.programs)
+        self.count_label.setText(
+            f"{len(visible)} de {total} programa(s)" if query else f"{total} programa(s)"
+        )
+        self._update_button()
+
+    def selected_program(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        item = self.table.item(row, 0)
+        return item.data(Qt.UserRole) if item is not None else None
+
+    # --- Acciones ------------------------------------------------------------
+
+    def _update_button(self) -> None:
+        program = self.selected_program()
+        self.uninstall_button.setEnabled(bool(program and program.can_uninstall))
+
+    def _on_double_click(self, _index) -> None:
+        if self.uninstall_button.isEnabled():
+            self._on_uninstall()
+
+    def _on_uninstall(self) -> None:
+        program = self.selected_program()
+        if program is None:
+            return
+        if not program.can_uninstall:
+            QMessageBox.information(
+                self,
+                "Sin desinstalador",
+                f"«{program.name}» no tiene un desinstalador registrado en Windows.\n"
+                "Puedes borrar su carpeta manualmente, pero CeroRastro no puede "
+                "ejecutar un desinstalador oficial.",
+            )
+            return
+
+        self._flow = start_uninstall(self, program, self.refresh)

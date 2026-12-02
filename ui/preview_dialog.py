@@ -1,0 +1,169 @@
+"""Diálogo de vista previa de restos antes del borrado definitivo."""
+
+from dataclasses import replace
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+)
+
+from core.formatting import format_bytes
+from core.models import InstalledProgram, LeftoverItem
+
+KIND_ORDER = ("folder", "file", "registry", "service", "task")
+KIND_LABELS = {
+    "folder": "Carpetas",
+    "file": "Archivos y accesos directos",
+    "registry": "Claves del registro",
+    "service": "Servicios",
+    "task": "Tareas programadas",
+}
+
+
+class PreviewDialog(QDialog):
+    def __init__(
+        self, program: InstalledProgram, items: list[LeftoverItem], parent=None
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Restos encontrados")
+        self.resize(860, 560)
+        self.program = program
+        self.items = items
+        self._updating = False
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+
+        title = QLabel(f"Restos de «{program.name}»")
+        title.setObjectName("PageTitle")
+        subtitle = QLabel(
+            "Revisa lo que se va a borrar. Desmarca lo que quieras conservar. "
+            "El borrado es definitivo: no hay cuarentena ni vuelta atrás."
+        )
+        subtitle.setObjectName("PageSubtitle")
+        subtitle.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
+
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Elemento", "Detalle", "Tamaño"])
+        self.tree.setColumnWidth(0, 470)
+        self.tree.setColumnWidth(1, 220)
+        self.tree.setAlternatingRowColors(True)
+        self.tree.itemChanged.connect(self._on_item_changed)
+        layout.addWidget(self.tree, 1)
+
+        self.total_label = QLabel("")
+        self.total_label.setObjectName("PageSubtitle")
+
+        select_all = QPushButton("Seleccionar todo")
+        select_none = QPushButton("Quitar todo")
+        select_all.clicked.connect(lambda: self._set_all(Qt.Checked))
+        select_none.clicked.connect(lambda: self._set_all(Qt.Unchecked))
+
+        buttons = QDialogButtonBox()
+        cancel = buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        delete = buttons.addButton("Borrar definitivamente", QDialogButtonBox.AcceptRole)
+        delete.setObjectName("Danger")
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.total_label, 1)
+        bottom.addWidget(select_all)
+        bottom.addWidget(select_none)
+        bottom.addWidget(cancel)
+        bottom.addWidget(delete)
+        layout.addLayout(bottom)
+
+        self._populate()
+        self._update_total()
+
+    def _populate(self) -> None:
+        self._updating = True
+        groups: dict[str, QTreeWidgetItem] = {}
+
+        for kind in KIND_ORDER:
+            kind_items = [item for item in self.items if item.kind == kind]
+            if not kind_items:
+                continue
+            group = QTreeWidgetItem(
+                [KIND_LABELS.get(kind, kind), f"{len(kind_items)} elemento(s)", ""]
+            )
+            group.setFlags(
+                group.flags()
+                | Qt.ItemIsUserCheckable
+                | Qt.ItemIsAutoTristate
+            )
+            group.setCheckState(0, Qt.Checked)
+            self.tree.addTopLevelItem(group)
+            groups[kind] = group
+
+            for item in kind_items:
+                child = QTreeWidgetItem(
+                    [item.path, item.detail, format_bytes(item.size_bytes)]
+                )
+                child.setFlags(child.flags() | Qt.ItemIsUserCheckable)
+                child.setCheckState(0, Qt.Checked if item.checked else Qt.Unchecked)
+                child.setData(0, Qt.UserRole, self.items.index(item))
+                group.addChild(child)
+
+            group.setExpanded(True)
+
+        self.tree.resizeColumnToContents(1)
+        self._updating = False
+
+    def _set_all(self, state) -> None:
+        self._updating = True
+        for index in range(self.tree.topLevelItemCount()):
+            group = self.tree.topLevelItem(index)
+            group.setCheckState(0, state)
+            for child_index in range(group.childCount()):
+                group.child(child_index).setCheckState(0, state)
+        self._updating = False
+        self._update_total()
+
+    def _on_item_changed(self, item, column) -> None:
+        if self._updating:
+            return
+        if item.parent() is not None:
+            self._update_total()
+            return
+
+        self._updating = True
+        state = item.checkState(0)
+        if state != Qt.PartiallyChecked:
+            for index in range(item.childCount()):
+                item.child(index).setCheckState(0, state)
+        self._updating = False
+        self._update_total()
+
+    def _checked_items(self) -> list[LeftoverItem]:
+        checked: list[LeftoverItem] = []
+        for index in range(self.tree.topLevelItemCount()):
+            group = self.tree.topLevelItem(index)
+            for child_index in range(group.childCount()):
+                child = group.child(child_index)
+                if child.checkState(0) == Qt.Checked:
+                    position = child.data(0, Qt.UserRole)
+                    checked.append(replace(self.items[position], checked=True))
+        return checked
+
+    def _update_total(self) -> None:
+        selected = self._checked_items()
+        size = sum(item.size_bytes for item in selected)
+        self.total_label.setText(
+            f"Seleccionados: {len(selected)} de {len(self.items)} · "
+            f"{format_bytes(size)}"
+        )
+
+    def selected_items(self) -> list[LeftoverItem]:
+        return self._checked_items()
