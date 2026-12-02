@@ -1,0 +1,353 @@
+"""Detección de restos que deja un programa tras desinstalarse."""
+
+import json
+import os
+import subprocess
+import winreg
+from pathlib import Path
+
+from core.models import InstalledProgram, LeftoverItem
+from core.safety import is_safe_path, normalize_name
+
+GENERIC_NAMES = {
+    "app",
+    "apps",
+    "bin",
+    "cache",
+    "common",
+    "config",
+    "data",
+    "install",
+    "installer",
+    "lib",
+    "logs",
+    "microsoft",
+    "package",
+    "packages",
+    "plugins",
+    "program",
+    "programs",
+    "resources",
+    "setup",
+    "shared",
+    "system",
+    "temp",
+    "tmp",
+    "tools",
+    "uninstall",
+    "update",
+    "updates",
+    "windows",
+    "x64",
+    "x86",
+}
+
+SKIP_FOLDER_NAMES = {
+    "microsoft",
+    "packages",
+    "temp",
+    "windows",
+    "windowsapps",
+}
+
+REGISTRY_SKIP = {
+    "classes",
+    "clients",
+    "microsoft",
+    "policies",
+    "registeredapplications",
+    "wow6432node",
+}
+
+
+def _folder_size(path: Path) -> int:
+    total = 0
+    try:
+        for root, _dirs, files in os.walk(path):
+            for name in files:
+                try:
+                    total += (Path(root) / name).stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        return total
+    return total
+
+
+def _matches_name(candidate: str, program_name: str) -> bool:
+    cand = normalize_name(candidate)
+    prog = normalize_name(program_name)
+    if not cand or not prog:
+        return False
+    if cand in GENERIC_NAMES or prog in GENERIC_NAMES:
+        return False
+    if len(cand) < 4:
+        return False
+    if cand == prog:
+        return True
+    if len(cand) >= 5 and cand.startswith(prog + " "):
+        return True
+    if len(prog) >= 5 and prog.startswith(cand + " "):
+        return True
+    return False
+
+
+def _default_search_roots() -> list[Path]:
+    local = Path(os.environ.get("LOCALAPPDATA", ""))
+    roaming = Path(os.environ.get("APPDATA", ""))
+    profile = Path(os.environ.get("USERPROFILE", ""))
+    return [
+        local,
+        roaming,
+        profile / "AppData" / "LocalLow",
+        Path(r"C:\ProgramData"),
+    ]
+
+
+def _add(items: list[LeftoverItem], seen: set[str], item: LeftoverItem) -> None:
+    key = item.path.casefold()
+    if key in seen:
+        return
+    seen.add(key)
+    items.append(item)
+
+
+def _scan_folders(
+    program: InstalledProgram,
+    search_roots: list[Path],
+    items: list[LeftoverItem],
+    seen: set[str],
+) -> None:
+    install_location = (program.install_location or "").strip().strip('"')
+    if install_location:
+        install_path = Path(install_location)
+        if install_path.is_dir() and is_safe_path(install_path):
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "folder",
+                    str(install_path),
+                    _folder_size(install_path),
+                    "Carpeta de instalación",
+                ),
+            )
+
+    for root in search_roots:
+        if not root or not root.is_dir():
+            continue
+        try:
+            children = list(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not child.is_dir():
+                continue
+            if child.name.casefold() in SKIP_FOLDER_NAMES:
+                continue
+            if not _matches_name(child.name, program.name):
+                continue
+            if not is_safe_path(child):
+                continue
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "folder",
+                    str(child),
+                    _folder_size(child),
+                    f"Resto en {root.name}",
+                ),
+            )
+
+
+def _registry_children(root, path: str, view: int) -> list[str]:
+    try:
+        with winreg.OpenKey(root, path, 0, winreg.KEY_READ | view) as key:
+            names = []
+            index = 0
+            while True:
+                try:
+                    names.append(winreg.EnumKey(key, index))
+                except OSError:
+                    break
+                index += 1
+            return names
+    except OSError:
+        return []
+
+
+def _scan_registry(
+    program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
+) -> None:
+    locations = (
+        (winreg.HKEY_CURRENT_USER, "Software", winreg.KEY_WOW64_64KEY, "HKCU"),
+        (winreg.HKEY_LOCAL_MACHINE, "Software", winreg.KEY_WOW64_64KEY, "HKLM64"),
+        (winreg.HKEY_LOCAL_MACHINE, "Software", winreg.KEY_WOW64_32KEY, "HKLM32"),
+    )
+
+    for root, path, view, label in locations:
+        for child in _registry_children(root, path, view):
+            if child.casefold() in REGISTRY_SKIP:
+                continue
+            if not _matches_name(child, program.name):
+                continue
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "registry",
+                    f"{label}\\{path}\\{child}",
+                    0,
+                    "Clave del registro",
+                ),
+            )
+
+
+def _shortcut_roots() -> list[Path]:
+    roaming = Path(os.environ.get("APPDATA", ""))
+    profile = Path(os.environ.get("USERPROFILE", ""))
+    return [
+        roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs"),
+        profile / "Desktop",
+        Path(r"C:\Users\Public\Desktop"),
+    ]
+
+
+def _scan_shortcuts(
+    program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
+) -> None:
+    for root in _shortcut_roots():
+        if not root.is_dir():
+            continue
+        try:
+            shortcuts = list(root.rglob("*.lnk"))
+        except OSError:
+            continue
+        for shortcut in shortcuts:
+            if not _matches_name(shortcut.stem, program.name):
+                continue
+            if not is_safe_path(shortcut):
+                continue
+            _add(
+                items,
+                seen,
+                LeftoverItem("file", str(shortcut), 0, "Acceso directo"),
+            )
+
+
+def _run_powershell(script: str) -> list[dict]:
+    try:
+        completed = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=90,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+    output = (completed.stdout or "").strip()
+    if not output:
+        return []
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError:
+        return []
+    if isinstance(data, dict):
+        return [data]
+    return data if isinstance(data, list) else []
+
+
+def _scan_services(
+    program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
+) -> None:
+    script = (
+        "Get-CimInstance Win32_Service | "
+        "Select-Object Name,DisplayName,PathName | ConvertTo-Json -Compress"
+    )
+    install = (program.install_location or "").strip().strip('"').casefold()
+
+    for service in _run_powershell(script):
+        name = str(service.get("Name", "")).strip()
+        display = str(service.get("DisplayName", "")).strip()
+        path_name = str(service.get("PathName", "")).strip().casefold()
+        if not name:
+            continue
+
+        matches = _matches_name(name, program.name) or _matches_name(
+            display, program.name
+        )
+        if not matches and install and len(install) > 6:
+            matches = install in path_name
+
+        if matches:
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "service",
+                    name,
+                    0,
+                    f"Servicio: {display or name}",
+                ),
+            )
+
+
+def _scan_tasks(
+    program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
+) -> None:
+    script = (
+        "Get-ScheduledTask | "
+        "Select-Object TaskName,TaskPath | ConvertTo-Json -Compress"
+    )
+
+    for task in _run_powershell(script):
+        name = str(task.get("TaskName", "")).strip()
+        path = str(task.get("TaskPath", "\\")).strip() or "\\"
+        if not name or not _matches_name(name, program.name):
+            continue
+        full = path.rstrip("\\") + "\\" + name
+        _add(
+            items,
+            seen,
+            LeftoverItem("task", full, 0, "Tarea programada"),
+        )
+
+
+def scan_leftovers(
+    program: InstalledProgram,
+    search_roots: list[Path] | None = None,
+    include_system: bool = True,
+) -> list[LeftoverItem]:
+    """Busca restos del programa. Solo lectura: no borra nada."""
+    if not normalize_name(program.name):
+        return []
+
+    items: list[LeftoverItem] = []
+    seen: set[str] = set()
+
+    _scan_folders(
+        program,
+        list(search_roots) if search_roots is not None else _default_search_roots(),
+        items,
+        seen,
+    )
+
+    if include_system:
+        _scan_registry(program, items, seen)
+        _scan_shortcuts(program, items, seen)
+        _scan_services(program, items, seen)
+        _scan_tasks(program, items, seen)
+
+    return items
