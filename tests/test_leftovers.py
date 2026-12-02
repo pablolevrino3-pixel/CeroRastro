@@ -93,3 +93,35 @@ def test_install_location_is_inferred_from_uninstall_string(tmp_path):
     items = scan_leftovers(program, search_roots=[], include_system=False)
 
     assert any(item.kind == "folder" and item.path == str(install) for item in items)
+
+def test_folder_extending_program_name_is_detected(tmp_path):
+    root = tmp_path / "Local"
+    root.mkdir()
+    (root / "Foo App Data").mkdir()
+
+    program = InstalledProgram(name="Foo App")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert any(item.path.endswith("Foo App Data") for item in items)
+
+
+def test_folder_that_is_prefix_of_program_is_not_matched(tmp_path):
+    root = tmp_path / "Local"
+    root.mkdir()
+    (root / "Docker").mkdir()
+
+    program = InstalledProgram(name="Docker Desktop")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert items == []
+
+
+def test_short_program_name_does_not_match_longer_folder(tmp_path):
+    root = tmp_path / "Local"
+    root.mkdir()
+    (root / "Foo App").mkdir()
+
+    program = InstalledProgram(name="Foo")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert items == []

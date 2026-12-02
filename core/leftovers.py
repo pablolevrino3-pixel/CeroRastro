@@ -86,9 +86,9 @@ def _matches_name(candidate: str, program_name: str) -> bool:
         return False
     if cand == prog:
         return True
-    if len(cand) >= 5 and cand.startswith(prog + " "):
-        return True
-    if len(prog) >= 5 and prog.startswith(cand + " "):
+    # Solo se acepta que la carpeta alargue el nombre del programa, nunca al revés:
+    # «Docker» no debe coincidir con «Docker Desktop».
+    if len(prog) >= 4 and len(cand) >= 5 and cand.startswith(prog + " "):
         return True
     return False
 
