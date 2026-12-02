@@ -1,4 +1,5 @@
 import os
+import subprocess
 import uuid
 import winreg
 from pathlib import Path
@@ -9,7 +10,7 @@ from core.deleter import delete_items, delete_registry_key
 from core.models import LeftoverItem
 
 
-def test_delete_folder_permanently(tmp_path):
+def test_delete_folder_permanently():
     folder = Path(os.environ["LOCALAPPDATA"]) / f"CeroRastroTest_{uuid.uuid4().hex}"
     folder.mkdir()
     (folder / "file.txt").write_text("data", encoding="utf-8")
@@ -21,7 +22,7 @@ def test_delete_folder_permanently(tmp_path):
     assert not folder.exists()
 
 
-def test_protected_path_is_refused_and_remains(tmp_path):
+def test_protected_path_is_refused_and_remains():
     target = Path(r"C:\Windows\System32")
 
     result = delete_items([LeftoverItem("folder", str(target), 0, "protegido")])
@@ -67,3 +68,25 @@ def test_locked_file_is_scheduled_for_reboot(monkeypatch, tmp_path):
 
     assert result.pending_reboot == [str(target)]
     assert result.deleted == 0
+
+
+def test_junction_inside_folder_is_not_followed(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep", encoding="utf-8")
+
+    victim = Path(os.environ["LOCALAPPDATA"]) / f"CeroRastroJunction_{uuid.uuid4().hex}"
+    victim.mkdir()
+    link = victim / "link"
+    completed = subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip("no se pudo crear la union")
+
+    result = delete_items([LeftoverItem("folder", str(victim), 0, "prueba")])
+
+    assert result.deleted == 1
+    assert (target / "keep.txt").exists()

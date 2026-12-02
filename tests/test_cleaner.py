@@ -1,4 +1,7 @@
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from core.cleaner import CleanCategory, build_categories, clean, measure
 
@@ -72,3 +75,25 @@ def test_measure_ignores_missing_paths(tmp_path):
     )
 
     assert measure(category) == 0
+
+
+def test_cleaner_does_not_follow_junctions(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep", encoding="utf-8")
+
+    root = tmp_path / "cache"
+    root.mkdir()
+    link = root / "link"
+    completed = subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip("no se pudo crear la union")
+
+    category = CleanCategory("test", "Test", "", [str(root)])
+    clean(category)
+
+    assert (target / "keep.txt").exists()

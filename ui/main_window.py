@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -86,3 +87,18 @@ class MainWindow(QMainWindow):
         super().changeEvent(event)
         if event.type() == QEvent.WindowActivate:
             self.programs_tab.refresh(silent=True)
+
+    def closeEvent(self, event) -> None:
+        flow = self.programs_tab._flow
+        busy = self.cleaner_tab.runner.busy() or (
+            flow is not None and flow.runner.busy()
+        )
+        if busy:
+            QMessageBox.information(
+                self,
+                "Operación en curso",
+                "Espera a que termine la operación antes de cerrar CeroRastro.",
+            )
+            event.ignore()
+            return
+        event.accept()

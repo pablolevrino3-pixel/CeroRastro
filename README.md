@@ -8,6 +8,8 @@ forma **permanente**. No hay cuarentena, copia de seguridad ni restauración.
 
 - Lista los programas de escritorio registrados en Windows (64 bits, 32 bits y
   usuario actual).
+- Actualiza la lista sola: si instalas o desinstalas algo mientras la app está
+  abierta, aparece en pocos segundos sin reiniciar.
 - Busca por nombre o editor.
 - Desinstala por completo:
   1. Ejecuta el desinstalador oficial.

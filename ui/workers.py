@@ -29,11 +29,15 @@ class ProgressRunner(QObject):
         self.parent_widget = parent_widget
         self._workers: list[Worker] = []
 
+    def busy(self) -> bool:
+        return bool(self._workers)
+
     def run(self, title, label, function, callback, error_callback=None) -> None:
         dialog = QProgressDialog(label, "", 0, 0, self.parent_widget)
         dialog.setWindowTitle(title)
         dialog.setCancelButton(None)
         dialog.setWindowModality(Qt.WindowModal)
+        dialog.setWindowFlag(Qt.WindowCloseButtonHint, False)
         dialog.setMinimumDuration(0)
         dialog.setAutoClose(False)
         dialog.setAutoReset(False)
