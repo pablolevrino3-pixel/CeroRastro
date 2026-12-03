@@ -3,12 +3,18 @@
 import ctypes
 import os
 import shutil
+import stat
 import subprocess
 import winreg
 from pathlib import Path
 
 from core.models import DeleteResult, LeftoverItem
-from core.safety import is_protected_registry, is_safe_path
+from core.safety import (
+    is_protected_registry,
+    is_protected_service,
+    is_protected_task,
+    is_safe_path,
+)
 
 MOVEFILE_DELAY_UNTIL_REBOOT = 0x4
 
@@ -56,6 +62,8 @@ def _delete_key_recursive(root: int, subkey: str, view: int) -> None:
 
 def delete_registry_key(path: str) -> None:
     """Borra una clave y todos sus hijos. Lanza OSError si no puede."""
+    if is_protected_registry(path):
+        raise PermissionError(f"Clave protegida: {path}")
     root, subkey, view = _split_registry_path(path)
     _delete_key_recursive(root, subkey, view)
 
@@ -68,6 +76,58 @@ def _schedule_delete_on_reboot(path: str) -> bool:
         return bool(result)
     except Exception:
         return False
+
+
+def _schedule_paths_for_reboot(target: Path) -> list[str]:
+    """Programa archivos y carpetas para borrarse al reiniciar."""
+    scheduled: list[str] = []
+    try:
+        is_dir = target.is_dir()
+    except OSError:
+        is_dir = False
+
+    if not is_dir:
+        if _schedule_delete_on_reboot(str(target)):
+            scheduled.append(str(target))
+        return scheduled
+
+    try:
+        for root, _dirs, files in os.walk(target):
+            for name in files:
+                path = Path(root) / name
+                if _schedule_delete_on_reboot(str(path)):
+                    scheduled.append(str(path))
+        for root, dirs, _files in os.walk(target, topdown=False):
+            for name in dirs:
+                path = Path(root) / name
+                if _schedule_delete_on_reboot(str(path)):
+                    scheduled.append(str(path))
+    except OSError:
+        pass
+
+    if _schedule_delete_on_reboot(str(target)):
+        scheduled.append(str(target))
+    return scheduled
+
+
+def _on_rm_error(function, path, exc) -> None:
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+    except OSError:
+        raise exc
+
+
+def _remove_file(path: Path) -> None:
+    try:
+        os.remove(path)
+    except PermissionError:
+        os.chmod(path, stat.S_IWRITE)
+        os.remove(path)
+
+
+def _delete_tree(path: Path) -> None:
+    shutil.rmtree(path, onexc=_on_rm_error)
 
 
 def _delete_service(name: str) -> None:
@@ -100,6 +160,7 @@ def delete_items(items: list[LeftoverItem]) -> DeleteResult:
         if not item.checked:
             continue
 
+        target: Path | None = None
         try:
             if item.kind == "registry":
                 if is_protected_registry(item.path):
@@ -107,8 +168,14 @@ def delete_items(items: list[LeftoverItem]) -> DeleteResult:
                     continue
                 delete_registry_key(item.path)
             elif item.kind == "service":
+                if is_protected_service(item.path):
+                    result.failed.append(f"{item.path}: servicio protegido")
+                    continue
                 _delete_service(item.path)
             elif item.kind == "task":
+                if is_protected_task(item.path):
+                    result.failed.append(f"{item.path}: tarea protegida")
+                    continue
                 _delete_task(item.path)
             elif item.kind in ("file", "folder"):
                 target = Path(item.path)
@@ -116,19 +183,23 @@ def delete_items(items: list[LeftoverItem]) -> DeleteResult:
                     result.failed.append(f"{item.path}: ruta protegida")
                     continue
                 if item.kind == "file":
-                    os.remove(target)
+                    _remove_file(target)
                 else:
-                    shutil.rmtree(target)
+                    _delete_tree(target)
             else:
                 result.failed.append(f"{item.path}: tipo desconocido ({item.kind})")
                 continue
 
             result.deleted += 1
-        except PermissionError:
-            if _schedule_delete_on_reboot(item.path):
-                result.pending_reboot.append(item.path)
-            else:
-                result.failed.append(f"{item.path}: bloqueado y sin permisos")
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            locked = isinstance(exc, PermissionError) or winerror in (5, 32, 33)
+            if target is not None and locked:
+                scheduled = _schedule_paths_for_reboot(target)
+                if scheduled:
+                    result.pending_reboot.extend(scheduled)
+                    continue
+            result.failed.append(f"{item.path}: {exc}")
         except Exception as exc:  # noqa: BLE001 - se reporta al usuario
             result.failed.append(f"{item.path}: {exc}")
 

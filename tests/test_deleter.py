@@ -90,3 +90,18 @@ def test_junction_inside_folder_is_not_followed(tmp_path):
 
     assert result.deleted == 1
     assert (target / "keep.txt").exists()
+
+
+def test_readonly_folder_is_deleted():
+    import stat
+
+    folder = Path(os.environ["LOCALAPPDATA"]) / f"CeroRastroRO_{uuid.uuid4().hex}"
+    folder.mkdir()
+    target = folder / "ro.txt"
+    target.write_text("x", encoding="utf-8")
+    os.chmod(target, stat.S_IREAD)
+
+    result = delete_items([LeftoverItem("folder", str(folder), 0, "solo lectura")])
+
+    assert result.deleted == 1
+    assert not folder.exists()

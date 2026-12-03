@@ -94,6 +94,27 @@ def test_install_location_is_inferred_from_uninstall_string(tmp_path):
 
     assert any(item.kind == "folder" and item.path == str(install) for item in items)
 
+
+def test_install_location_is_inferred_without_quotes(tmp_path):
+    install = tmp_path / "Foo App"
+    install.mkdir()
+    uninstaller = install / "uninstall.exe"
+    uninstaller.write_text("", encoding="utf-8")
+
+    program = InstalledProgram(name="Foo App", uninstall_string=f"{uninstaller} /S")
+    items = scan_leftovers(program, search_roots=[], include_system=False)
+
+    assert any(item.kind == "folder" and item.path == str(install) for item in items)
+
+
+def test_msi_uninstaller_does_not_infer_system32():
+    program = InstalledProgram(
+        name="Foo", uninstall_string="MsiExec.exe /X{AC76BA86-7AD7-1033-7B44-AC0F074E4100}"
+    )
+    items = scan_leftovers(program, search_roots=[], include_system=False)
+
+    assert all("System32" not in item.path for item in items)
+
 def test_folder_extending_program_name_is_detected(tmp_path):
     root = tmp_path / "Local"
     root.mkdir()
@@ -123,5 +144,31 @@ def test_short_program_name_does_not_match_longer_folder(tmp_path):
 
     program = InstalledProgram(name="Foo")
     items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert items == []
+
+
+def test_single_word_vendor_root_is_not_matched(tmp_path):
+    root = tmp_path / "Local"
+    root.mkdir()
+    (root / "Opera Software").mkdir()
+
+    program = InstalledProgram(name="Opera")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert items == []
+
+
+def test_install_location_can_be_excluded(tmp_path):
+    install = tmp_path / "Programs" / "Foo App"
+    install.mkdir(parents=True)
+
+    program = InstalledProgram(name="Foo App", install_location=str(install))
+    items = scan_leftovers(
+        program,
+        search_roots=[],
+        include_system=False,
+        include_install_location=False,
+    )
 
     assert items == []

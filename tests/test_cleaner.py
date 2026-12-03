@@ -97,3 +97,24 @@ def test_cleaner_does_not_follow_junctions(tmp_path):
     clean(category)
 
     assert (target / "keep.txt").exists()
+
+
+def test_cleaner_refuses_root_junction(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep", encoding="utf-8")
+
+    root = tmp_path / "cache"
+    completed = subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(root), str(target)],
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip("no se pudo crear la union")
+
+    category = CleanCategory("test", "Test", "", [str(root)])
+    result = clean(category)
+
+    assert (target / "keep.txt").exists()
+    assert result.failed

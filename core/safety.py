@@ -29,6 +29,18 @@ PROTECTED_APPDATA_SUBPATHS = (
     "Packages",
 )
 
+# Subcarpetas compartidas o del sistema dentro de Program Files.
+PROTECTED_PROGRAM_FILES_SUBPATHS = (
+    "Common Files",
+    "Internet Explorer",
+    "Microsoft",
+    "ModifiableWindowsApps",
+    "Windows Defender",
+    "Windows Defender Advanced Threat Protection",
+    "Windows NT",
+    "WindowsApps",
+)
+
 
 def _resolved(path: Path) -> Path:
     expanded = os.path.expandvars(str(path))
@@ -80,6 +92,10 @@ def _allowed_roots() -> tuple[Path, ...]:
 def _protected_trees() -> tuple[Path, ...]:
     profile = _user_profile()
     trees = [Path(path) for path in PROTECTED_TREES]
+    for programs in (Path(r"C:\Program Files"), Path(r"C:\Program Files (x86)")):
+        trees.extend(
+            programs / subpath for subpath in PROTECTED_PROGRAM_FILES_SUBPATHS
+        )
     trees.extend(profile / subpath for subpath in PROTECTED_USER_SUBPATHS)
     trees.extend(_local_appdata() / subpath for subpath in PROTECTED_APPDATA_SUBPATHS)
     trees.extend(_roaming_appdata() / subpath for subpath in PROTECTED_APPDATA_SUBPATHS)
@@ -124,6 +140,17 @@ def is_safe_path(path: Path) -> bool:
             return False
 
     start_menu = tuple(_resolved(root) for root in _start_menu_roots())
+    profile = _user_profile()
+    desktop_roots = (
+        _resolved(profile / "Desktop"),
+        _resolved(Path(r"C:\Users\Public\Desktop")),
+    )
+
+    # En el escritorio y el menú de inicio solo se pueden borrar accesos directos.
+    for root in (*desktop_roots, *start_menu):
+        if _is_under(resolved, root):
+            return resolved.suffix.casefold() in (".lnk", ".url")
+
     for root in _protected_trees():
         resolved_root = _resolved(root)
         if _is_under(resolved, resolved_root):
@@ -155,6 +182,55 @@ PROTECTED_REGISTRY = (
     r"HKCU\ENVIRONMENT",
 )
 
+REGISTRY_ALLOWED_PREFIXES = (
+    r"HKLM\SOFTWARE",
+    r"HKCU\SOFTWARE",
+)
+
+REGISTRY_BLOCKED = (
+    r"HKLM\SOFTWARE\CLASSES",
+    r"HKLM\SOFTWARE\MICROSOFT",
+    r"HKLM\SOFTWARE\POLICIES",
+    r"HKLM\SOFTWARE\WOW6432NODE",
+    r"HKCU\SOFTWARE\CLASSES",
+    r"HKCU\SOFTWARE\MICROSOFT",
+    r"HKCU\SOFTWARE\POLICIES",
+    r"HKCU\SOFTWARE\WOW6432NODE",
+)
+
+PROTECTED_SERVICES = {
+    "appinfo",
+    "appmgmt",
+    "audiosrv",
+    "bits",
+    "browser",
+    "cryptsvc",
+    "dcomlaunch",
+    "dhcp",
+    "dnscache",
+    "eventlog",
+    "lanmanserver",
+    "lanmanworkstation",
+    "msiserver",
+    "nsi",
+    "plugplay",
+    "power",
+    "profsvc",
+    "rpcss",
+    "schedule",
+    "seclogon",
+    "sppsvc",
+    "sysmain",
+    "termservice",
+    "themes",
+    "trustedinstaller",
+    "user manager",
+    "windefend",
+    "winmgmt",
+    "wscsvc",
+    "wuauserv",
+}
+
 UNINSTALL_KEY_PATTERN = re.compile(
     r"^HK(?:LM|CU)\\(?:SOFTWARE\\)?(?:WOW6432NODE\\)?MICROSOFT\\WINDOWS"
     r"\\CURRENTVERSION\\UNINSTALL\\[^\\]+$"
@@ -179,11 +255,34 @@ def is_protected_registry(path: str) -> bool:
     if UNINSTALL_KEY_PATTERN.match(normalized):
         return False
 
-    for prefix in PROTECTED_REGISTRY:
+    # Nunca se borra la raíz SOFTWARE completa.
+    if normalized in (r"HKLM\SOFTWARE", r"HKCU\SOFTWARE"):
+        return True
+
+    # Solo se permite tocar software instalado, nunca otras colmenas.
+    if not any(
+        normalized == prefix or normalized.startswith(prefix + "\\")
+        for prefix in REGISTRY_ALLOWED_PREFIXES
+    ):
+        return True
+
+    for prefix in (*PROTECTED_REGISTRY, *REGISTRY_BLOCKED):
         if normalized == prefix or normalized.startswith(prefix + "\\"):
             return True
 
     return False
+
+
+def is_protected_service(name: str) -> bool:
+    """True si el servicio es esencial para Windows."""
+    return (name or "").strip().casefold() in PROTECTED_SERVICES
+
+
+def is_protected_task(path: str) -> bool:
+    """True si la tarea pertenece a Windows o a sus componentes."""
+    normalized = "\\" + (path or "").strip().replace("/", "\\").strip("\\")
+    lowered = normalized.casefold()
+    return lowered == "\\" or lowered.startswith("\\microsoft\\")
 
 
 # --- Nombres -----------------------------------------------------------------

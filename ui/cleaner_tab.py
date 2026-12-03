@@ -124,6 +124,9 @@ class CleanerTab(QWidget):
             return
 
         categories = list(selected)
+        log_action(
+            "Limpieza solicitada: " + ", ".join(category.name for category in categories)
+        )
         self.runner.run(
             "Limpiando",
             "Borrando los archivos seleccionados…",
@@ -139,6 +142,10 @@ class CleanerTab(QWidget):
         log_action(f"Limpieza: {deleted} elementos, {format_bytes(freed)} liberados")
 
         lines = [f"Elementos eliminados: {deleted}", f"Espacio liberado: {format_bytes(freed)}"]
+        if deleted == 0 and not failed:
+            lines.append(
+                "\nNo había archivos que borrar en las categorías seleccionadas."
+            )
         if failed:
             lines.append(f"\nNo se pudieron borrar {len(failed)} elemento(s):")
             lines.extend(f"· {failure}" for failure in failed[:8])

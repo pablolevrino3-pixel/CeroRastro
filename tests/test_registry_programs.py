@@ -66,7 +66,9 @@ def test_list_installed_programs_returns_programs():
     programs = list_installed_programs()
 
     assert isinstance(programs, list)
+    assert programs, "la enumeración no devolvió ningún programa"
     assert all(isinstance(program, InstalledProgram) for program in programs)
+    assert any(program.name.strip() for program in programs)
 
 def test_programs_signature_detects_list_changes():
     first = InstalledProgram(name="Foo", version="1.0")

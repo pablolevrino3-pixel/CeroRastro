@@ -8,7 +8,7 @@ from core.formatting import format_bytes
 from core.leftovers import scan_leftovers
 from core.logging import log_action
 from core.models import InstalledProgram, LeftoverItem
-from core.uninstaller import run_uninstaller
+from core.uninstaller import build_uninstall_command, run_uninstaller
 from ui.confirm_dialog import ConfirmDialog
 from ui.preview_dialog import PreviewDialog
 from ui.workers import ProgressRunner
@@ -27,10 +27,13 @@ class UninstallFlow(QObject):
         self.runner = ProgressRunner(parent)
 
     def start(self) -> None:
+        command = build_uninstall_command(self.program) or ""
+        command_line = f"\n\nComando: {command}" if command else ""
         answer = QMessageBox.question(
             self.parent_widget,
             "Desinstalar por completo",
-            f"Se ejecutará el desinstalador oficial de «{self.program.name}».\n\n"
+            f"Se ejecutará el desinstalador oficial de «{self.program.name}»."
+            f"{command_line}\n\n"
             "Cuando termine, CeroRastro buscará los restos y te mostrará una vista "
             "previa antes de borrar nada de forma permanente.",
             QMessageBox.Yes | QMessageBox.No,
@@ -44,29 +47,46 @@ class UninstallFlow(QObject):
         self.runner.run(
             "Desinstalando",
             f"Ejecutando el desinstalador de «{self.program.name}»...",
-            lambda: run_uninstaller(self.program),
+            lambda: run_uninstaller(self.program, settle=1.5),
             self._after_uninstall,
         )
 
     def _after_uninstall(self, code: int) -> None:
         log_action(f"Desinstalador de {self.program.name} terminó con código {code}")
+        include_install = True
         if code not in (0, 3010):
-            QMessageBox.warning(
+            answer = QMessageBox.warning(
                 self.parent_widget,
-                "Desinstalador finalizado",
+                "El desinstalador no terminó bien",
                 f"El desinstalador terminó con el código {code}. Puede que lo hayas "
-                "cancelado o que haya necesitado intervención.\n\n"
-                "Continuaré buscando restos por si quedó algo.",
+                "cancelado o que el programa siga instalado.\n\n"
+                "Por seguridad no se incluirá su carpeta de instalación. "
+                "¿Quieres buscar otros restos de todos modos?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
             )
+            if answer != QMessageBox.Yes:
+                self._finish()
+                return
+            include_install = False
 
         self.runner.run(
             "Buscando restos",
             "Buscando carpetas, registro, servicios y tareas que hayan quedado...",
-            lambda: scan_leftovers(self.program),
-            self._show_preview,
+            lambda: scan_leftovers(
+                self.program, include_install_location=include_install
+            ),
+            lambda items: self._show_preview(items, include_install),
         )
 
-    def _show_preview(self, items: list[LeftoverItem]) -> None:
+    def _show_preview(
+        self, items: list[LeftoverItem], include_install: bool = True
+    ) -> None:
+        if not include_install:
+            # Un desinstalador fallido no debe dejar marcada la instalación.
+            for item in items:
+                item.checked = False
+
         log_action(f"Restos encontrados para {self.program.name}: {len(items)}")
         if not items:
             QMessageBox.information(
@@ -98,6 +118,9 @@ class UninstallFlow(QObject):
             self._finish()
             return
 
+        log_action(
+            f"Borrado solicitado de {self.program.name}: {len(selected)} elementos"
+        )
         self.runner.run(
             "Borrando restos",
             "Borrando los restos seleccionados de forma permanente...",

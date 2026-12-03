@@ -2,13 +2,18 @@
 
 import json
 import os
-import re
 import subprocess
 import winreg
 from pathlib import Path
 
+from core.commandline import resolve_executable, split_windows_command
 from core.models import InstalledProgram, LeftoverItem
-from core.safety import is_safe_path, normalize_name
+from core.safety import (
+    is_protected_service,
+    is_protected_task,
+    is_safe_path,
+    normalize_name,
+)
 
 GENERIC_NAMES = {
     "app",
@@ -86,11 +91,33 @@ def _matches_name(candidate: str, program_name: str) -> bool:
         return False
     if cand == prog:
         return True
-    # Solo se acepta que la carpeta alargue el nombre del programa, nunca al revés:
-    # «Docker» no debe coincidir con «Docker Desktop».
-    if len(prog) >= 4 and len(cand) >= 5 and cand.startswith(prog + " "):
+    # Solo se acepta que la carpeta alargue el nombre de un programa con varias
+    # palabras. Así «Foo App» encuentra «Foo App Data», pero «Opera» no arrastra
+    # la raíz del proveedor «Opera Software».
+    if len(prog.split()) >= 2 and len(cand) >= 5 and cand.startswith(prog + " "):
         return True
     return False
+
+
+def _shared_roots() -> set[str]:
+    """Carpetas compartidas donde una subcarpeta debe coincidir con el programa."""
+    roots = [
+        Path(r"C:\Program Files"),
+        Path(r"C:\Program Files (x86)"),
+        Path(r"C:\ProgramData"),
+        Path(os.environ.get("LOCALAPPDATA", "")),
+        Path(os.environ.get("APPDATA", "")),
+        Path(os.environ.get("USERPROFILE", "")) / "AppData" / "LocalLow",
+    ]
+    return {
+        str(root.resolve(strict=False)).casefold()
+        for root in roots
+        if str(root).strip() not in ("", ".")
+    }
+
+
+def _is_shared_root(path: Path) -> bool:
+    return str(path.resolve(strict=False)).casefold() in _shared_roots()
 
 
 def _default_search_roots() -> list[Path]:
@@ -119,14 +146,12 @@ def _infer_install_location(program: InstalledProgram) -> Path | None:
     if not command:
         return None
 
-    match = re.match(r'\s*"([^"]+\.exe)"', command, re.IGNORECASE)
-    if match is None:
-        match = re.match(r"\s*(\S+\.exe)", command, re.IGNORECASE)
-    if match is None:
+    resolved = resolve_executable(split_windows_command(command))
+    if resolved is None:
         return None
 
-    executable = Path(os.path.expandvars(match.group(1).strip()))
-    if executable.is_file():
+    executable = Path(resolved[0])
+    if executable.is_file() and is_safe_path(executable.parent):
         return executable.parent
     return None
 
@@ -136,23 +161,33 @@ def _scan_folders(
     search_roots: list[Path],
     items: list[LeftoverItem],
     seen: set[str],
+    include_install_location: bool = True,
 ) -> None:
-    install_location = (program.install_location or "").strip().strip('"')
-    install_path = Path(install_location) if install_location else None
-    if install_path is None or not install_path.is_dir():
-        install_path = _infer_install_location(program)
+    if include_install_location:
+        install_location = (program.install_location or "").strip().strip('"')
+        install_path = Path(install_location) if install_location else None
+        if install_path is None or not install_path.is_dir():
+            install_path = _infer_install_location(program)
 
-    if install_path is not None and install_path.is_dir() and is_safe_path(install_path):
-        _add(
-            items,
-            seen,
-            LeftoverItem(
-                "folder",
-                str(install_path),
-                _folder_size(install_path),
-                "Carpeta de instalación",
-            ),
-        )
+        if (
+            install_path is not None
+            and install_path.is_dir()
+            and is_safe_path(install_path)
+            and not (
+                _is_shared_root(install_path.parent)
+                and not _matches_name(install_path.name, program.name)
+            )
+        ):
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "folder",
+                    str(install_path),
+                    _folder_size(install_path),
+                    "Carpeta de instalación",
+                ),
+            )
 
     for root in search_roots:
         if not root or not root.is_dir():
@@ -290,6 +325,16 @@ def _run_powershell(script: str) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+def _service_executable(path_name: str) -> Path | None:
+    args = split_windows_command(path_name)
+    if not args:
+        return None
+    raw = os.path.expandvars(args[0].strip().strip('"'))
+    if not raw.casefold().endswith(".exe"):
+        return None
+    return Path(raw)
+
+
 def _scan_services(
     program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
 ) -> None:
@@ -297,20 +342,30 @@ def _scan_services(
         "Get-CimInstance Win32_Service | "
         "Select-Object Name,DisplayName,PathName | ConvertTo-Json -Compress"
     )
-    install = (program.install_location or "").strip().strip('"').casefold()
+    install = (program.install_location or "").strip().strip('"')
+    install_path = Path(install) if install else None
+    if install_path is not None and not install_path.is_dir():
+        install_path = _infer_install_location(program)
 
     for service in _run_powershell(script):
         name = str(service.get("Name", "")).strip()
         display = str(service.get("DisplayName", "")).strip()
-        path_name = str(service.get("PathName", "")).strip().casefold()
-        if not name:
+        path_name = str(service.get("PathName", "")).strip()
+        if not name or is_protected_service(name):
             continue
 
         matches = _matches_name(name, program.name) or _matches_name(
             display, program.name
         )
-        if not matches and install and len(install) > 6:
-            matches = install in path_name
+        if not matches and install_path is not None and not _is_shared_root(install_path):
+            executable = _service_executable(path_name)
+            if executable is not None:
+                try:
+                    matches = executable.resolve(strict=False).is_relative_to(
+                        install_path.resolve(strict=False)
+                    )
+                except (OSError, ValueError):
+                    matches = False
 
         if matches:
             _add(
@@ -339,6 +394,8 @@ def _scan_tasks(
         if not name or not _matches_name(name, program.name):
             continue
         full = path.rstrip("\\") + "\\" + name
+        if is_protected_task(full):
+            continue
         _add(
             items,
             seen,
@@ -350,6 +407,7 @@ def scan_leftovers(
     program: InstalledProgram,
     search_roots: list[Path] | None = None,
     include_system: bool = True,
+    include_install_location: bool = True,
 ) -> list[LeftoverItem]:
     """Busca restos del programa. Solo lectura: no borra nada."""
     if not normalize_name(program.name):
@@ -363,6 +421,7 @@ def scan_leftovers(
         list(search_roots) if search_roots is not None else _default_search_roots(),
         items,
         seen,
+        include_install_location=include_install_location,
     )
 
     if include_system:

@@ -1,3 +1,5 @@
+import sys
+
 from core.models import InstalledProgram
 from core.uninstaller import build_uninstall_command, run_uninstaller
 
@@ -35,11 +37,40 @@ def test_quiet_uninstall_string_is_used_as_fallback():
     assert build_uninstall_command(program) == '"C:\\Foo\\uninstall.exe" /quiet'
 
 
+def test_msi_with_space_is_converted():
+    program = InstalledProgram(
+        name="Foo App",
+        uninstall_string="MsiExec.exe /I {AC76BA86-7AD7-1033-7B44-AC0F074E4100}",
+    )
+
+    assert (
+        build_uninstall_command(program)
+        == "MsiExec.exe /X {AC76BA86-7AD7-1033-7B44-AC0F074E4100}"
+    )
+
+
+def test_missing_executable_returns_minus_one():
+    program = InstalledProgram(
+        name="Foo App", uninstall_string=r"C:\NoExiste\nope.exe /S"
+    )
+
+    assert run_uninstaller(program) == -1
+
+
 def test_run_uninstaller_returns_exit_code_and_ticks():
-    program = InstalledProgram(name="Foo", uninstall_string="cmd.exe /c exit 3")
+    program = InstalledProgram(
+        name="Foo",
+        uninstall_string=f'"{sys.executable}" -c "import sys; sys.exit(3)"',
+    )
     ticks = []
 
     code = run_uninstaller(program, on_tick=lambda: ticks.append(1))
 
     assert code == 3
     assert ticks
+
+
+def test_shell_interpreter_is_refused():
+    program = InstalledProgram(name="Foo", uninstall_string="cmd.exe /c exit 3")
+
+    assert run_uninstaller(program) == -1

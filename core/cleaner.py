@@ -2,9 +2,12 @@
 
 import os
 import shutil
+import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 
 @dataclass
@@ -33,7 +36,26 @@ def _roaming_appdata() -> Path:
     return Path(os.environ.get("APPDATA", ""))
 
 
+def _is_reparse(path: Path) -> bool:
+    """True para enlaces simbólicos y uniones: nunca se siguen."""
+    try:
+        attributes = os.lstat(path).st_file_attributes
+    except (OSError, AttributeError):
+        return False
+    return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _on_rm_error(function, path, exc) -> None:
+    try:
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+    except OSError:
+        raise exc
+
+
 def _path_size(path: Path) -> int:
+    if _is_reparse(path):
+        return 0
     try:
         if path.is_file():
             return path.stat().st_size
@@ -42,7 +64,8 @@ def _path_size(path: Path) -> int:
 
     total = 0
     try:
-        for root, _dirs, files in os.walk(path):
+        for root, dirs, files in os.walk(path):
+            dirs[:] = [name for name in dirs if not _is_reparse(Path(root) / name)]
             for name in files:
                 try:
                     total += (Path(root) / name).stat().st_size
@@ -242,6 +265,10 @@ def _clean_special(category: CleanCategory, result: CleanResult) -> None:
 
 
 def _clean_path(path: Path, result: CleanResult) -> None:
+    if _is_reparse(path):
+        result.failed.append(f"{path}: es un enlace, no se sigue")
+        return
+
     try:
         is_file = path.is_file()
         is_dir = path.is_dir()
@@ -270,9 +297,18 @@ def _clean_path(path: Path, result: CleanResult) -> None:
 
     for child in children:
         try:
+            if _is_reparse(child):
+                # Se elimina el enlace, nunca su destino.
+                if child.is_dir():
+                    os.rmdir(child)
+                else:
+                    os.remove(child)
+                result.deleted += 1
+                continue
+
             size = _path_size(child)
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
+            if child.is_dir():
+                shutil.rmtree(child, onexc=_on_rm_error)
             else:
                 os.remove(child)
             result.freed_bytes += size

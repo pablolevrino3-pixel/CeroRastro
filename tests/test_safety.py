@@ -50,3 +50,50 @@ def test_normalize_name_removes_noise():
     normalized = normalize_name("Foo App (x64) v1.2, Inc.")
     assert "foo app" in normalized
     assert "(" not in normalized
+
+
+def test_system_subfolders_of_program_files_are_rejected():
+    for name in (
+        "Common Files",
+        "WindowsApps",
+        "Windows Defender",
+        "Internet Explorer",
+        "Windows NT",
+        "Microsoft",
+    ):
+        assert is_safe_path(Path(r"C:\Program Files") / name) is False
+        assert is_safe_path(Path(r"C:\Program Files") / name / "Sub") is False
+
+
+def test_software_hive_root_is_protected():
+    assert is_protected_registry(r"HKLM\SOFTWARE") is True
+    assert is_protected_registry(r"HKCU\Software") is True
+
+
+def test_desktop_only_allows_shortcuts():
+    profile = Path(os.environ["USERPROFILE"])
+    assert is_safe_path(profile / "Desktop" / "carpeta") is False
+    assert is_safe_path(profile / "Desktop" / "Foo.lnk") is True
+
+
+def test_registry_only_allows_software_hive():
+    for key in (
+        r"HKLM\HARDWARE",
+        r"HKLM\COMPONENTS",
+        r"HKLM\BCD00000000",
+        r"HKCU\Control Panel",
+        r"HKCU\Keyboard Layout",
+        r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows",
+        r"HKCU\Software\Classes",
+    ):
+        assert is_protected_registry(key) is True
+
+
+def test_protected_services_and_tasks():
+    from core.safety import is_protected_service, is_protected_task
+
+    assert is_protected_service("wuauserv") is True
+    assert is_protected_service("WinDefend") is True
+    assert is_protected_service("FooSvc") is False
+    assert is_protected_task(r"\Microsoft\Windows\Defrag\ScheduledDefrag") is True
+    assert is_protected_task(r"\Foo\Bar") is False
