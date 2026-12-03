@@ -99,6 +99,22 @@ def test_protected_services_and_tasks():
     assert is_protected_task(r"\Foo\Bar") is False
 
 
+def test_winget_package_folder_is_allowed_but_not_its_parents():
+    local = Path(os.environ["LOCALAPPDATA"])
+    package = (
+        local
+        / "Microsoft"
+        / "WinGet"
+        / "Packages"
+        / "OWASP.Amass_Microsoft.Winget.Source_8wekyb3d8bbwe"
+    )
+
+    assert is_safe_path(package) is True
+    assert is_safe_path(package.parent) is False
+    assert is_safe_path(package.parent.parent) is False
+    assert is_safe_path(package / "subcarpeta") is False
+
+
 def test_extra_root_allows_the_install_folder_but_not_the_root():
     assert is_safe_path(Path(r"C:\Games\Foo"), extra_roots=(Path(r"C:\Games"),))
     assert not is_safe_path(Path(r"C:\Games"), extra_roots=(Path(r"C:\Games"),))

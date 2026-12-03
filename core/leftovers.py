@@ -168,29 +168,28 @@ def _scan_folders(
     include_install_location: bool = True,
     extra_roots: tuple[Path, ...] = (),
 ) -> None:
-    if include_install_location:
-        install_location = (program.install_location or "").strip().strip('"')
-        install_path = Path(install_location) if install_location else None
-        if install_path is None or not install_path.is_dir():
-            install_path = _infer_install_location(program)
+    install_location = (program.install_location or "").strip().strip('"')
+    install_path = Path(install_location) if install_location else None
+    if install_path is None or not install_path.is_dir():
+        install_path = _infer_install_location(program)
 
-        if install_path is not None and install_path.is_dir():
-            parent = install_path.parent
-            extra = (parent,) if parent != Path(install_path.anchor) else ()
-            if is_safe_path(install_path, extra_roots=extra) and not (
-                _is_shared_root(parent)
-                and not _matches_name(install_path.name, program.name)
-            ):
-                _add(
-                    items,
-                    seen,
-                    LeftoverItem(
-                        "folder",
-                        str(install_path),
-                        _folder_size(install_path),
-                        "Carpeta de instalación",
-                    ),
-                )
+    if include_install_location and install_path is not None and install_path.is_dir():
+        parent = install_path.parent
+        extra = (parent,) if parent != Path(install_path.anchor) else ()
+        if is_safe_path(install_path, extra_roots=extra) and not (
+            _is_shared_root(parent)
+            and not _matches_name(install_path.name, program.name)
+        ):
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "folder",
+                    str(install_path),
+                    _folder_size(install_path),
+                    "Carpeta de instalación",
+                ),
+            )
 
     for root in search_roots:
         if not root or not root.is_dir():
@@ -201,6 +200,13 @@ def _scan_folders(
             continue
         for child in children:
             if not child.is_dir():
+                continue
+            if (
+                not include_install_location
+                and install_path is not None
+                and child == install_path
+            ):
+                # Un desinstalador fallido no debe dejar marcada la instalación.
                 continue
             if child.name.casefold() in SKIP_FOLDER_NAMES:
                 continue

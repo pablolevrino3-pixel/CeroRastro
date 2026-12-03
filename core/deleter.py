@@ -17,6 +17,7 @@ from core.safety import (
 )
 
 MOVEFILE_DELAY_UNTIL_REBOOT = 0x4
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 HIVES = {
     "HKLM": winreg.HKEY_LOCAL_MACHINE,
@@ -68,6 +69,15 @@ def delete_registry_key(path: str) -> None:
     _delete_key_recursive(root, subkey, view)
 
 
+def _is_reparse(path: Path) -> bool:
+    """True para enlaces simbólicos y uniones: nunca se siguen."""
+    try:
+        attributes = os.lstat(path).st_file_attributes
+    except (OSError, AttributeError):
+        return False
+    return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def _schedule_delete_on_reboot(path: str) -> bool:
     try:
         result = ctypes.windll.kernel32.MoveFileExW(
@@ -86,13 +96,18 @@ def _schedule_paths_for_reboot(target: Path) -> list[str]:
     except OSError:
         is_dir = False
 
-    if not is_dir:
+    if not is_dir or _is_reparse(target):
         if _schedule_delete_on_reboot(str(target)):
             scheduled.append(str(target))
         return scheduled
 
     try:
-        for root, _dirs, files in os.walk(target):
+        for root, dirs, files in os.walk(target):
+            dirs[:] = [
+                name
+                for name in dirs
+                if not _is_reparse(Path(root) / name)
+            ]
             for name in files:
                 path = Path(root) / name
                 if _schedule_delete_on_reboot(str(path)):
@@ -100,6 +115,8 @@ def _schedule_paths_for_reboot(target: Path) -> list[str]:
         for root, dirs, _files in os.walk(target, topdown=False):
             for name in dirs:
                 path = Path(root) / name
+                if _is_reparse(path):
+                    continue
                 if _schedule_delete_on_reboot(str(path)):
                     scheduled.append(str(path))
     except OSError:
@@ -188,7 +205,13 @@ def delete_items(
                 if not is_safe_path(target, extra_roots=extra_roots):
                     result.failed.append(f"{item.path}: ruta protegida")
                     continue
-                if item.kind == "file":
+                if _is_reparse(target):
+                    # Se elimina el enlace, nunca aquello a lo que apunta.
+                    if target.is_dir():
+                        os.rmdir(target)
+                    else:
+                        os.remove(target)
+                elif item.kind == "file":
                     _remove_file(target)
                 else:
                     _delete_tree(target)

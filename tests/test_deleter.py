@@ -93,6 +93,26 @@ def test_junction_inside_folder_is_not_followed(tmp_path):
     assert (target / "keep.txt").exists()
 
 
+def test_junction_is_removed_without_touching_its_target(tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep", encoding="utf-8")
+    link = tmp_path / "link"
+    completed = subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip("no se pudo crear la union")
+
+    result = delete_items([LeftoverItem("folder", str(link), 0, "prueba")])
+
+    assert result.deleted == 1
+    assert not link.exists()
+    assert (target / "keep.txt").exists()
+
+
 def test_folder_outside_allowed_roots_is_deleted_with_extra_root():
     base = Path(r"C:\Users\Public") / f"CeroRastroTest_{uuid.uuid4().hex}"
     folder = base / "Foo"

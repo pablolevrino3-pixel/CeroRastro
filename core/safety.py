@@ -67,6 +67,19 @@ def _user_profile() -> Path:
     return Path(os.environ.get("USERPROFILE", ""))
 
 
+def _winget_packages_root() -> Path:
+    return _local_appdata() / "Microsoft" / "WinGet" / "Packages"
+
+
+def _is_winget_package(path: Path) -> bool:
+    """True solo para una carpeta de paquete dentro de WinGet\\Packages."""
+    root = _resolved(_winget_packages_root())
+    resolved = _resolved(path)
+    if resolved == root or not _is_under(resolved, root):
+        return False
+    return len(resolved.relative_to(root).parts) == 1
+
+
 def _start_menu_roots() -> tuple[Path, Path]:
     return (
         _roaming_appdata() / "Microsoft" / "Windows" / "Start Menu" / "Programs",
@@ -138,6 +151,11 @@ def is_protected_path(path: Path) -> bool:
     for root in _protected_exact():
         if resolved == _resolved(root):
             return True
+
+    # Los paquetes portables de winget viven bajo AppData\Microsoft, que está
+    # protegido. Se permite borrar la carpeta concreta del paquete, nunca su raíz.
+    if _is_winget_package(resolved):
+        return False
 
     start_menu = tuple(_resolved(root) for root in _start_menu_roots())
     for root in _protected_trees():

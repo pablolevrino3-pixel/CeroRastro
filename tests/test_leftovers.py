@@ -228,6 +228,24 @@ def test_install_location_outside_allowed_roots_is_included():
         shutil.rmtree(base, ignore_errors=True)
 
 
+def test_excluded_install_location_is_not_re_added_from_search_root(tmp_path):
+    root = tmp_path / "Programs"
+    install = root / "Foo App"
+    install.mkdir(parents=True)
+
+    program = InstalledProgram(name="Foo App", install_location=str(install))
+    items = scan_leftovers(
+        program,
+        search_roots=[root],
+        include_system=False,
+        include_install_location=False,
+    )
+
+    assert not any(
+        item.kind == "folder" and Path(item.path) == install for item in items
+    )
+
+
 def test_install_location_can_be_excluded(tmp_path):
     install = tmp_path / "Programs" / "Foo App"
     install.mkdir(parents=True)

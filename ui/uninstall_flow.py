@@ -113,24 +113,32 @@ class UninstallFlow(QObject):
 
         include_install = True
         include_uninstall_key = code in (0, 3010)
-        if code not in (0, 3010):
+        uninstall_failed = code not in (0, 3010)
+        if uninstall_failed:
             box = QMessageBox(self.parent_widget)
             box.setIcon(QMessageBox.Warning)
             box.setWindowTitle("El desinstalador no terminó bien")
             box.setText(
                 f"El desinstalador terminó con el código {code}. Puede que lo hayas "
                 "cancelado o que el programa siga instalado.\n\n"
-                "Por seguridad no se incluirá su carpeta de instalación. "
-                "¿Quieres buscar otros restos de todos modos?"
+                "Puedes forzar el borrado completo (carpeta de instalación y "
+                "registro incluidos) o buscar solo restos sueltos."
             )
-            accept = box.addButton("Sí, buscar restos", QMessageBox.AcceptRole)
-            cancel = box.addButton("No, terminar", QMessageBox.RejectRole)
+            force = box.addButton("Forzar borrado completo", QMessageBox.AcceptRole)
+            only_leftovers = box.addButton(
+                "Buscar solo restos", QMessageBox.ActionRole
+            )
+            cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
             box.setDefaultButton(cancel)
             box.exec()
-            if box.clickedButton() is not accept:
+            clicked = box.clickedButton()
+            if clicked is cancel or clicked is None:
                 self._finish()
                 return
-            include_install = False
+            include_install = clicked is force
+            include_uninstall_key = clicked is force
+            if clicked is only_leftovers:
+                uninstall_failed = True
 
         self.runner.run(
             "Buscando restos",
@@ -140,24 +148,30 @@ class UninstallFlow(QObject):
                 include_install_location=include_install,
                 include_uninstall_key=include_uninstall_key,
             ),
-            lambda items: self._show_preview(items, include_install),
+            lambda items: self._show_preview(
+                items, uninstall_failed=uninstall_failed
+            ),
         )
 
     def _show_preview(
-        self, items: list[LeftoverItem], include_install: bool = True
+        self, items: list[LeftoverItem], uninstall_failed: bool = False
     ) -> None:
-        if not include_install:
-            # Un desinstalador fallido no debe dejar marcada la instalación.
-            for item in items:
-                item.checked = False
-
         log_action(f"Restos encontrados para {self.program.name}: {len(items)}")
         if not items:
+            message = (
+                "No se han encontrado restos de este programa. La desinstalación "
+                "ha quedado limpia."
+            )
+            if uninstall_failed:
+                message = (
+                    "No se han encontrado restos sueltos, pero el desinstalador no "
+                    "terminó bien. El programa podría seguir instalado; puedes "
+                    "volver a intentarlo con «Forzar borrado completo»."
+                )
             QMessageBox.information(
                 self.parent_widget,
                 "Sin restos",
-                "No se han encontrado restos de este programa. La desinstalación "
-                "ha quedado limpia.",
+                message,
             )
             self._finish()
             return
