@@ -8,3 +8,7 @@ dist_smoke/
 *.spec
 .superpowers/
 *.log
+build_new/
+dist_new/
+build_test/
+dist_test/
