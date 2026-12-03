@@ -50,6 +50,15 @@ def test_entry_to_program_skips_system_component():
     assert entry_to_program({"DisplayName": "Foo", "SystemComponent": 1}, "HKLM64", "Foo") is None
 
 
+def test_entry_to_program_skips_noremove_entries():
+    assert (
+        entry_to_program(
+            {"DisplayName": "Foo", "NoRemove": 1}, "HKLM64", "Foo"
+        )
+        is None
+    )
+
+
 def test_entry_to_program_skips_updates_and_child_entries():
     assert entry_to_program({"DisplayName": "Foo Update", "ReleaseType": "Update"}, "HKLM64", "Foo") is None
     assert entry_to_program({"DisplayName": "KB123", "ParentKeyName": "Windows"}, "HKLM64", "KB123") is None

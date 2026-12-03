@@ -34,16 +34,7 @@ class UninstallFlow(QObject):
 
     def start(self) -> None:
         command = build_uninstall_command(self.program)
-        if command is None:
-            QMessageBox.information(
-                self.parent_widget,
-                "Sin desinstalador",
-                f"«{self.program.name}» no tiene un desinstalador registrado.",
-            )
-            self._finish()
-            return
-
-        if resolve_uninstall_command(self.program) is None:
+        if command is None or resolve_uninstall_command(self.program) is None:
             self._offer_manual_cleanup()
             return
 

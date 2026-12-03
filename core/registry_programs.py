@@ -53,6 +53,9 @@ def entry_to_program(values: dict, hive: str, key_name: str) -> InstalledProgram
     if str(values.get("SystemComponent", "0")).strip() == "1":
         return None
 
+    if str(values.get("NoRemove", "0")).strip() == "1":
+        return None
+
     if _clean(values.get("ParentKeyName")):
         return None
 

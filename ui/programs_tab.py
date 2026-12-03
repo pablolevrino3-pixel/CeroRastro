@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -180,7 +179,7 @@ class ProgramsTab(QWidget):
 
     def _update_button(self) -> None:
         program = self.selected_program()
-        self.uninstall_button.setEnabled(bool(program and program.can_uninstall))
+        self.uninstall_button.setEnabled(bool(program))
 
     def _on_double_click(self, _index) -> None:
         if self.uninstall_button.isEnabled():
@@ -189,15 +188,6 @@ class ProgramsTab(QWidget):
     def _on_uninstall(self) -> None:
         program = self.selected_program()
         if program is None:
-            return
-        if not program.can_uninstall:
-            QMessageBox.information(
-                self,
-                "Sin desinstalador",
-                f"«{program.name}» no tiene un desinstalador registrado en Windows.\n"
-                "Puedes borrar su carpeta manualmente, pero CeroRastro no puede "
-                "ejecutar un desinstalador oficial.",
-            )
             return
 
         self._flow = start_uninstall(self, program, self.refresh)
