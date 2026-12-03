@@ -10,6 +10,7 @@ from core.formatting import format_bytes
 from core.leftovers import scan_leftovers
 from core.logging import log_action
 from core.models import InstalledProgram, LeftoverItem
+from core.safety import is_protected_path, is_safe_path
 from core.uninstaller import (
     build_uninstall_command,
     resolve_uninstall_command,
@@ -25,14 +26,25 @@ _ACTIVE_FLOWS: list["UninstallFlow"] = []
 class UninstallFlow(QObject):
     finished = Signal()
 
-    def __init__(self, parent, program: InstalledProgram, on_finished=None) -> None:
+    def __init__(
+        self,
+        parent,
+        program: InstalledProgram,
+        on_finished=None,
+        leftovers_only: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.parent_widget = parent
         self.program = program
         self.on_finished = on_finished
+        self.leftovers_only = leftovers_only
         self.runner = ProgressRunner(parent)
 
     def start(self) -> None:
+        if self.leftovers_only:
+            self._scan_orphan_leftovers()
+            return
+
         command = build_uninstall_command(self.program)
         if command is None or resolve_uninstall_command(self.program) is None:
             self._offer_manual_cleanup()
@@ -61,6 +73,21 @@ class UninstallFlow(QObject):
             f"Ejecutando el desinstalador de «{self.program.name}»...",
             lambda: run_uninstaller(self.program, settle=1.5),
             self._after_uninstall,
+        )
+
+    def _scan_orphan_leftovers(self) -> None:
+        """Busca restos de un programa que ya no aparece en el registro."""
+        log_action(f"Búsqueda de restos de programa ya desinstalado: {self.program.name}")
+        self.runner.run(
+            "Buscando restos",
+            f"Buscando carpetas, registro, servicios y tareas de "
+            f"«{self.program.name}»...",
+            lambda: scan_leftovers(
+                self.program,
+                include_install_location=False,
+                include_uninstall_key=False,
+            ),
+            self._show_preview,
         )
 
     def _offer_manual_cleanup(self) -> None:
@@ -234,19 +261,40 @@ class UninstallFlow(QObject):
 
 
 def _extra_roots_for(items: list[LeftoverItem]) -> tuple[Path, ...]:
-    """Autoriza la carpeta padre de cada carpeta seleccionada, nunca la raíz."""
+    """Autoriza solo los padres de carpetas que aún no son seguras.
+
+    Nunca se autoriza una raíz de disco ni el perfil completo. Las carpetas que
+    ya están dentro de una raíz permitida no necesitan permisos extra.
+    """
     roots: list[Path] = []
     for item in items:
         if item.kind != "folder":
             continue
-        parent = Path(item.path).parent
-        if parent != Path(parent.anchor):
-            roots.append(parent)
+        folder = Path(item.path)
+        if is_safe_path(folder):
+            continue
+        parent = folder.parent
+        if parent == Path(parent.anchor) or is_protected_path(parent):
+            continue
+        roots.append(parent)
     return tuple(dict.fromkeys(roots))
 
 
 def start_uninstall(parent, program: InstalledProgram, on_finished=None) -> UninstallFlow:
     flow = UninstallFlow(parent, program, on_finished)
+    _ACTIVE_FLOWS.append(flow)
+    flow.start()
+    return flow
+
+
+def start_leftover_cleanup(
+    parent, program_name: str, on_finished=None
+) -> UninstallFlow:
+    """Limpia los restos de un programa que ya no está en la lista."""
+    program = InstalledProgram(name=program_name.strip())
+    flow = UninstallFlow(
+        parent, program, on_finished, leftovers_only=True
+    )
     _ACTIVE_FLOWS.append(flow)
     flow.start()
     return flow

@@ -55,6 +55,28 @@ def test_protected_registry_key_is_refused():
     assert result.failed
 
 
+def test_firewall_rule_is_deleted(monkeypatch):
+    calls = []
+
+    class Completed:
+        returncode = 0
+        stderr = ""
+        stdout = ""
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        return Completed()
+
+    monkeypatch.setattr("core.deleter.subprocess.run", fake_run)
+    result = delete_items(
+        [LeftoverItem("firewall", "{rule-1}", 0, "Regla de firewall")]
+    )
+
+    assert result.deleted == 1
+    assert result.failed == []
+    assert "Remove-NetFirewallRule" in calls[0][-1]
+
+
 def test_locked_file_is_scheduled_for_reboot(monkeypatch, tmp_path):
     target = tmp_path / "locked.txt"
     target.write_text("x", encoding="utf-8")

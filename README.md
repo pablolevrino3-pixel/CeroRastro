@@ -13,11 +13,16 @@ forma **permanente**. No hay cuarentena, copia de seguridad ni restauración.
 - Busca por nombre o editor.
 - Desinstala por completo:
   1. Ejecuta el desinstalador oficial.
-  2. Busca carpetas, claves del registro, servicios, tareas y accesos directos
-     que hayan quedado.
+  2. Busca carpetas, claves del registro, servicios, tareas, reglas de firewall y
+     accesos directos que hayan quedado.
   3. Muestra una vista previa con casillas.
-  4. Pide escribir el nombre exacto del programa.
+  4. Pide una confirmación simple: **Borrar definitivamente** o **Cancelar**.
   5. Borra lo seleccionado de forma definitiva.
+- Detecta restos por nombre, por alias conocidos (Docker, TikTok) y por carpetas
+  de fabricante con varias versiones (Sports Interactive / Football Manager).
+  También encuentra datos de partidas en `Documents\Sports Interactive`.
+- Incluye **Restos de un programa…** para limpiar lo que dejó un programa que ya
+  desinstalaste y que por tanto ya no aparece en la lista.
 - Limpia temporales, cachés de navegadores, miniaturas, volcados de fallos,
   papelera y caché DNS. Nunca toca documentos, descargas ni perfiles.
 
@@ -55,11 +60,12 @@ Resultado: `dist\CeroRastro.exe` (un único archivo, con UAC y sin consola).
 ## Seguridad
 
 - Lista negra de rutas y claves críticas comprobada antes de cada borrado.
-- Solo se borran rutas dentro de raíces permitidas.
-- La coincidencia de restos es conservadora; los candidatos dudosos aparecen
-  desmarcados.
-- La confirmación final siempre responde: si el nombre no coincide, avisa y no
-  borra nada.
+- Solo se borran rutas dentro de raíces permitidas. Las carpetas de fabricante se
+  exploran y solo se borra la versión que coincide; nunca se arrastra el resto.
+- La confirmación final es un simple sí/no; la vista previa permite desmarcar lo
+  que quieras conservar.
+- La única excepción dentro de `Documents` es
+  `Sports Interactive\Football Manager *`, y siempre aparece en la vista previa.
 - Archivos bloqueados se programan para borrarse al reiniciar.
 - El registro de acciones está en `%LOCALAPPDATA%\CeroRastro\logs\app.log` y no
   contiene copias de lo eliminado.
@@ -68,11 +74,13 @@ Resultado: `dist\CeroRastro.exe` (un único archivo, con UAC y sin consola).
 
 1. Cierra cualquier instancia anterior de CeroRastro antes de abrir el `.exe`
    nuevo.
-2. En la confirmación final, escribe el nombre **exacto** que aparece en el
-   programa. Si no coincide, la app muestra un aviso; no se borra nada.
-3. En la pestaña **Limpiar**, marca las categorías y pulsa **Limpiar
+2. Revisa la vista previa y desmarca lo que quieras conservar.
+3. Confirma con **Borrar definitivamente**.
+4. Si el programa ya no está en la lista, usa **Restos de un programa…** y escribe
+   su nombre.
+5. En la pestaña **Limpiar**, marca las categorías y pulsa **Limpiar
    seleccionado**; después confirma con **Sí**.
-4. Revisa `%LOCALAPPDATA%\CeroRastro\logs\app.log` para ver si la acción llegó a
+6. Revisa `%LOCALAPPDATA%\CeroRastro\logs\app.log` para ver si la acción llegó a
    ejecutarse.
 
 ## Pruebas

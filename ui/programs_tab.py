@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -20,7 +21,7 @@ from core.registry_programs import (
     list_installed_programs,
     programs_signature,
 )
-from ui.uninstall_flow import start_uninstall
+from ui.uninstall_flow import start_leftover_cleanup, start_uninstall
 
 COLUMNS = ("Programa", "Editor", "Versión", "Tamaño", "Instalado", "Ubicación")
 
@@ -81,11 +82,17 @@ class ProgramsTab(QWidget):
         bottom = QHBoxLayout()
         self.count_label = QLabel("Cargando…")
         self.count_label.setObjectName("PageSubtitle")
+        self.leftovers_button = QPushButton("Restos de un programa…")
+        self.leftovers_button.setToolTip(
+            "Busca y borra lo que dejó un programa que ya desinstalaste."
+        )
+        self.leftovers_button.clicked.connect(self._on_leftovers)
         self.uninstall_button = QPushButton("Desinstalar por completo")
         self.uninstall_button.setObjectName("Primary")
         self.uninstall_button.setEnabled(False)
         self.uninstall_button.clicked.connect(self._on_uninstall)
         bottom.addWidget(self.count_label, 1)
+        bottom.addWidget(self.leftovers_button)
         bottom.addWidget(self.uninstall_button)
         layout.addLayout(bottom)
 
@@ -191,3 +198,14 @@ class ProgramsTab(QWidget):
             return
 
         self._flow = start_uninstall(self, program, self.refresh)
+
+    def _on_leftovers(self) -> None:
+        name, accepted = QInputDialog.getText(
+            self,
+            "Restos de un programa",
+            "Nombre del programa que ya desinstalaste:",
+        )
+        name = name.strip()
+        if not accepted or not name:
+            return
+        self._flow = start_leftover_cleanup(self, name, self.refresh)

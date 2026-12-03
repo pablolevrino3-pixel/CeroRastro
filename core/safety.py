@@ -96,6 +96,7 @@ def _allowed_roots() -> tuple[Path, ...]:
         _local_appdata(),
         _roaming_appdata(),
         profile / "AppData" / "LocalLow",
+        profile / "Documents",
         profile / "Desktop",
         *_start_menu_roots(),
         Path(r"C:\Users\Public\Desktop"),
@@ -136,6 +137,36 @@ def _protected_exact() -> tuple[Path, ...]:
     )
 
 
+def _is_game_save_path(path: Path) -> bool:
+    """Permite borrar solo los datos de una versión concreta de Football Manager.
+
+    La carpeta de Documentos sigue protegida en general; esta excepción es
+    estrecha y solo alcanza a «Sports Interactive\\Football Manager ...».
+    """
+    documents = _resolved(_user_profile() / "Documents")
+    try:
+        relative = _resolved(path).relative_to(documents)
+    except ValueError:
+        return False
+    parts = relative.parts
+    return (
+        len(parts) == 2
+        and parts[0].casefold() == "sports interactive"
+        and parts[1].casefold().startswith("football manager")
+    )
+
+
+def _only_shortcuts(path: Path) -> bool:
+    """True si la carpeta no contiene nada que no sean accesos directos."""
+    try:
+        for entry in path.rglob("*"):
+            if entry.is_file() and entry.suffix.casefold() not in (".lnk", ".url"):
+                return False
+    except OSError:
+        return False
+    return True
+
+
 def is_protected_path(path: Path) -> bool:
     """True si la ruta es crítica, aunque esté dentro de una raíz permitida."""
     if not str(path).strip():
@@ -155,6 +186,9 @@ def is_protected_path(path: Path) -> bool:
     # Los paquetes portables de winget viven bajo AppData\Microsoft, que está
     # protegido. Se permite borrar la carpeta concreta del paquete, nunca su raíz.
     if _is_winget_package(resolved):
+        return False
+
+    if _is_game_save_path(resolved):
         return False
 
     start_menu = tuple(_resolved(root) for root in _start_menu_roots())
@@ -196,10 +230,23 @@ def is_safe_path(path: Path, extra_roots: tuple[Path, ...] = ()) -> bool:
         _resolved(Path(r"C:\Users\Public\Desktop")),
     )
 
-    # En el escritorio y el menú de inicio solo se pueden borrar accesos directos.
-    for root in (*desktop_roots, *start_menu):
+    # La configuración de Docker vive directamente en el perfil. Se permite
+    # borrar esa carpeta concreta, nunca el perfil ni otras carpetas ocultas.
+    docker_config = _resolved(profile / ".docker")
+    if resolved == docker_config or _is_under(resolved, docker_config):
+        return True
+
+    # En el escritorio solo se pueden borrar accesos directos.
+    for root in desktop_roots:
         if _is_under(resolved, root):
             return resolved.suffix.casefold() in (".lnk", ".url")
+
+    # En el menú de inicio, accesos directos o carpetas que solo los contengan.
+    for root in start_menu:
+        if _is_under(resolved, root):
+            if resolved.suffix.casefold() in (".lnk", ".url"):
+                return True
+            return resolved.is_dir() and _only_shortcuts(resolved)
 
     for root in (*_allowed_roots(), *extra_roots):
         resolved_root = _resolved(root)

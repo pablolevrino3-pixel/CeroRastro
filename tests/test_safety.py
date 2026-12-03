@@ -29,6 +29,69 @@ def test_documents_are_not_an_allowed_root():
     assert is_safe_path(profile / "Documents" / "foo.txt") is False
 
 
+def test_football_manager_save_folder_is_allowed():
+    profile = Path(os.environ["USERPROFILE"])
+    game = profile / "Documents" / "Sports Interactive" / "Football Manager 27"
+
+    assert is_safe_path(game) is True
+    assert is_safe_path(game / "games") is False
+    assert is_safe_path(game.parent) is False
+    assert (
+        is_safe_path(
+            profile / "Documents" / "Sports Interactive" / "Otra cosa"
+        )
+        is False
+    )
+
+
+def test_docker_config_folder_is_allowed_but_other_dotfolders_are_not():
+    profile = Path(os.environ["USERPROFILE"])
+
+    assert is_safe_path(profile / ".docker") is True
+    assert is_safe_path(profile / ".docker" / "config.json") is True
+    assert is_safe_path(profile / ".ssh") is False
+    assert is_safe_path(profile) is False
+
+
+def test_docker_config_folder_can_be_deleted(tmp_path, monkeypatch):
+    profile = tmp_path / "Profile"
+    profile.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+
+    folder = profile / ".docker"
+    folder.mkdir()
+    (folder / "config.json").write_text("{}", encoding="utf-8")
+
+    from core.deleter import delete_items
+    from core.models import LeftoverItem
+
+    result = delete_items([LeftoverItem("folder", str(folder), 0, "prueba")])
+
+    assert result.deleted == 1
+    assert result.failed == []
+    assert not folder.exists()
+
+
+def test_start_menu_folder_with_only_shortcuts_is_allowed(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    folder = (
+        tmp_path
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "docker-desktop"
+    )
+    folder.mkdir(parents=True)
+
+    assert is_safe_path(folder) is True
+
+    (folder / "nota.txt").write_text("x", encoding="utf-8")
+    assert is_safe_path(folder) is False
+
+
 def test_desktop_shortcut_is_allowed():
     profile = Path(os.environ["USERPROFILE"])
     assert is_safe_path(profile / "Desktop" / "Foo.lnk") is True

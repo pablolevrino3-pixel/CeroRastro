@@ -169,6 +169,24 @@ def _delete_task(name: str) -> None:
         raise OSError(completed.stderr.strip() or completed.stdout.strip())
 
 
+def _delete_firewall_rule(name: str) -> None:
+    escaped = name.replace("'", "''")
+    completed = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            f"Remove-NetFirewallRule -Name '{escaped}' -ErrorAction Stop",
+        ],
+        capture_output=True,
+        text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if completed.returncode != 0:
+        raise OSError(completed.stderr.strip() or completed.stdout.strip())
+
+
 def delete_items(
     items: list[LeftoverItem], extra_roots: tuple[Path, ...] = ()
 ) -> DeleteResult:
@@ -200,6 +218,8 @@ def delete_items(
                     result.failed.append(f"{item.path}: tarea protegida")
                     continue
                 _delete_task(item.path)
+            elif item.kind == "firewall":
+                _delete_firewall_rule(item.path)
             elif item.kind in ("file", "folder"):
                 target = Path(item.path)
                 if not is_safe_path(target, extra_roots=extra_roots):

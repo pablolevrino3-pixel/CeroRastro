@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import winreg
 from pathlib import Path
@@ -57,6 +58,30 @@ SKIP_FOLDER_NAMES = {
     "windowsapps",
 }
 
+# Carpetas y claves que pertenecen a un fabricante aunque no lleven el nombre
+# completo del programa. Se activan solo para productos conocidos, nunca por
+# coincidencia parcial genérica.
+ALIAS_RULES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (
+        re.compile(r"^docker(?:\s|$)"),
+        (
+            "docker",
+            "dockerdesktop",
+            "docker secrets engine",
+            "com docker service",
+        ),
+    ),
+    (
+        re.compile(r"^tiktok(?:\s|$)"),
+        ("tiktoklivestudio",),
+    ),
+)
+
+# Raíces de fabricante que contienen una subcarpeta por versión o producto.
+VENDOR_ALIAS_RULES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (re.compile(r"^football manager(?:\s|$)"), ("sports interactive",)),
+)
+
 REGISTRY_SKIP = {
     "classes",
     "clients",
@@ -100,6 +125,75 @@ def _matches_name(candidate: str, program_name: str) -> bool:
     return False
 
 
+def _alias_names(program_name: str) -> tuple[set[str], set[str]]:
+    """Devuelve (alias directos, raíces de fabricante) para el programa."""
+    normalized = normalize_name(program_name)
+    direct: set[str] = set()
+    vendor: set[str] = set()
+    if not normalized:
+        return direct, vendor
+
+    for pattern, names in ALIAS_RULES:
+        if pattern.search(normalized):
+            direct.update(names)
+    for pattern, names in VENDOR_ALIAS_RULES:
+        if pattern.search(normalized):
+            vendor.update(names)
+    return direct, vendor
+
+
+def _matches_alias(candidate: str, aliases: set[str]) -> bool:
+    normalized = normalize_name(candidate)
+    if not normalized:
+        return False
+    tokens = set(normalized.split())
+    for alias in aliases:
+        if normalized == alias:
+            return True
+        alias_tokens = alias.split()
+        if len(alias_tokens) == 1:
+            if alias_tokens[0] in tokens:
+                return True
+            # «docker» debe encontrar «docker-desktop» o «tiktoklivestudio».
+            if len(alias) >= 5 and any(
+                token.startswith(alias) for token in tokens
+            ):
+                return True
+        elif f" {alias} " in f" {normalized} ":
+            return True
+    return False
+
+
+def _matches_program(
+    candidate: str, program_name: str, aliases: set[str]
+) -> bool:
+    return _matches_name(candidate, program_name) or _matches_alias(
+        candidate, aliases
+    )
+
+
+def _is_vendor_root(candidate: str, vendor_aliases: set[str]) -> bool:
+    return normalize_name(candidate) in vendor_aliases
+
+
+def _is_documents_path(path: Path) -> bool:
+    documents = Path(os.environ.get("USERPROFILE", "")) / "Documents"
+    try:
+        return path.resolve(strict=False).is_relative_to(
+            documents.resolve(strict=False)
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _folder_detail(path: Path, root: Path | None = None) -> str:
+    if _is_documents_path(path):
+        return "Partidas y datos del juego"
+    if root is not None:
+        return f"Resto en {root.name}"
+    return "Carpeta del fabricante"
+
+
 def _shared_roots() -> set[str]:
     """Carpetas compartidas donde una subcarpeta debe coincidir con el programa."""
     roots = [
@@ -125,12 +219,17 @@ def _default_search_roots() -> list[Path]:
     local = Path(os.environ.get("LOCALAPPDATA", ""))
     roaming = Path(os.environ.get("APPDATA", ""))
     profile = Path(os.environ.get("USERPROFILE", ""))
-    return [
+    roots = [
         local,
         roaming,
         profile / "AppData" / "LocalLow",
         Path(r"C:\ProgramData"),
+        Path(r"C:\Program Files"),
+        Path(r"C:\Program Files (x86)"),
+        profile,
+        profile / "Documents",
     ]
+    return [root for root in roots if str(root).strip() not in ("", ".")]
 
 
 def _add(items: list[LeftoverItem], seen: set[str], item: LeftoverItem) -> None:
@@ -160,6 +259,60 @@ def _infer_install_location(program: InstalledProgram) -> Path | None:
     return parent
 
 
+def _scan_vendor_folder(
+    vendor: Path,
+    program: InstalledProgram,
+    items: list[LeftoverItem],
+    seen: set[str],
+    direct_aliases: set[str],
+    extra_roots: tuple[Path, ...],
+) -> None:
+    """Recorre una raíz de fabricante y elige solo la versión instalada."""
+    try:
+        children = [child for child in vendor.iterdir() if child.is_dir()]
+    except OSError:
+        return
+
+    matching = [
+        child
+        for child in children
+        if _matches_program(child.name, program.name, direct_aliases)
+    ]
+    if not matching:
+        return
+
+    if len(matching) == len(children):
+        # Todo lo que hay en la raíz pertenece al programa: se borra entera.
+        if is_safe_path(vendor, extra_roots=extra_roots):
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "folder",
+                    str(vendor),
+                    _folder_size(vendor),
+                    _folder_detail(vendor),
+                ),
+            )
+            return
+        # La raíz puede estar protegida (por ejemplo, Documentos): se baja un
+        # nivel y se añade solo la carpeta de la versión.
+
+    for child in matching:
+        if not is_safe_path(child, extra_roots=extra_roots):
+            continue
+        _add(
+            items,
+            seen,
+            LeftoverItem(
+                "folder",
+                str(child),
+                _folder_size(child),
+                _folder_detail(child),
+            ),
+        )
+
+
 def _scan_folders(
     program: InstalledProgram,
     search_roots: list[Path],
@@ -168,6 +321,7 @@ def _scan_folders(
     include_install_location: bool = True,
     extra_roots: tuple[Path, ...] = (),
 ) -> None:
+    direct_aliases, vendor_aliases = _alias_names(program.name)
     install_location = (program.install_location or "").strip().strip('"')
     install_path = Path(install_location) if install_location else None
     if install_path is None or not install_path.is_dir():
@@ -210,7 +364,17 @@ def _scan_folders(
                 continue
             if child.name.casefold() in SKIP_FOLDER_NAMES:
                 continue
-            if not _matches_name(child.name, program.name):
+            if _is_vendor_root(child.name, vendor_aliases):
+                _scan_vendor_folder(
+                    child,
+                    program,
+                    items,
+                    seen,
+                    direct_aliases,
+                    extra_roots,
+                )
+                continue
+            if not _matches_program(child.name, program.name, direct_aliases):
                 continue
             if not is_safe_path(child, extra_roots=extra_roots):
                 continue
@@ -221,7 +385,7 @@ def _scan_folders(
                     "folder",
                     str(child),
                     _folder_size(child),
-                    f"Resto en {root.name}",
+                    _folder_detail(child, root),
                 ),
             )
 
@@ -284,6 +448,7 @@ def _registry_key_exists(path: str) -> bool:
 def _scan_registry(
     program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
 ) -> None:
+    direct_aliases, vendor_aliases = _alias_names(program.name)
     locations = (
         (winreg.HKEY_CURRENT_USER, "Software", winreg.KEY_WOW64_64KEY, "HKCU"),
         (winreg.HKEY_LOCAL_MACHINE, "Software", winreg.KEY_WOW64_64KEY, "HKLM64"),
@@ -294,18 +459,53 @@ def _scan_registry(
         for child in _registry_children(root, path, view):
             if child.casefold() in REGISTRY_SKIP:
                 continue
-            if not _matches_name(child, program.name):
+            if _matches_program(child, program.name, direct_aliases):
+                _add(
+                    items,
+                    seen,
+                    LeftoverItem(
+                        "registry",
+                        f"{label}\\{path}\\{child}",
+                        0,
+                        "Clave del registro",
+                    ),
+                )
                 continue
-            _add(
-                items,
-                seen,
-                LeftoverItem(
-                    "registry",
-                    f"{label}\\{path}\\{child}",
-                    0,
-                    "Clave del registro",
-                ),
-            )
+            if not _is_vendor_root(child, vendor_aliases):
+                continue
+
+            subkeys = _registry_children(root, f"{path}\\{child}", view)
+            matching = [
+                subkey
+                for subkey in subkeys
+                if _matches_program(subkey, program.name, direct_aliases)
+            ]
+            if not matching:
+                continue
+            if len(matching) == len(subkeys):
+                # La raíz del fabricante solo contiene este producto.
+                _add(
+                    items,
+                    seen,
+                    LeftoverItem(
+                        "registry",
+                        f"{label}\\{path}\\{child}",
+                        0,
+                        "Clave del fabricante",
+                    ),
+                )
+                continue
+            for subkey in matching:
+                _add(
+                    items,
+                    seen,
+                    LeftoverItem(
+                        "registry",
+                        f"{label}\\{path}\\{child}\\{subkey}",
+                        0,
+                        "Clave del registro",
+                    ),
+                )
 
 
 def _shortcut_roots() -> list[Path]:
@@ -319,9 +519,47 @@ def _shortcut_roots() -> list[Path]:
     ]
 
 
+def _start_menu_roots() -> list[Path]:
+    roaming = Path(os.environ.get("APPDATA", ""))
+    return [
+        roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs"),
+    ]
+
+
 def _scan_shortcuts(
     program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
 ) -> None:
+    direct_aliases, _vendor_aliases = _alias_names(program.name)
+    covered: set[Path] = set()
+
+    # Carpetas del menú Inicio, aunque estén vacías o solo tengan accesos.
+    for root in _start_menu_roots():
+        if not root.is_dir():
+            continue
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_dir():
+                continue
+            if not _matches_program(entry.name, program.name, direct_aliases):
+                continue
+            if not is_safe_path(entry):
+                continue
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "folder",
+                    str(entry),
+                    _folder_size(entry),
+                    "Carpeta del menú Inicio",
+                ),
+            )
+            covered.add(entry)
+
     for root in _shortcut_roots():
         if not root.is_dir():
             continue
@@ -330,7 +568,9 @@ def _scan_shortcuts(
         except OSError:
             continue
         for shortcut in shortcuts:
-            if not _matches_name(shortcut.stem, program.name):
+            if any(parent in shortcut.parents for parent in covered):
+                continue
+            if not _matches_program(shortcut.stem, program.name, direct_aliases):
                 continue
             if not is_safe_path(shortcut):
                 continue
@@ -390,6 +630,7 @@ def _scan_services(
         "Get-CimInstance Win32_Service | "
         "Select-Object Name,DisplayName,PathName | ConvertTo-Json -Compress"
     )
+    direct_aliases, _vendor_aliases = _alias_names(program.name)
     install = (program.install_location or "").strip().strip('"')
     install_path = Path(install) if install else None
     if install_path is not None and not install_path.is_dir():
@@ -402,9 +643,9 @@ def _scan_services(
         if not name or is_protected_service(name):
             continue
 
-        matches = _matches_name(name, program.name) or _matches_name(
-            display, program.name
-        )
+        matches = _matches_program(
+            name, program.name, direct_aliases
+        ) or _matches_program(display, program.name, direct_aliases)
         path_match_allowed = False
         if install_path is not None and not _is_shared_root(install_path):
             # Si la carpeta cuelga directamente de Program Files, solo se usa la
@@ -443,11 +684,14 @@ def _scan_tasks(
         "Get-ScheduledTask | "
         "Select-Object TaskName,TaskPath | ConvertTo-Json -Compress"
     )
+    direct_aliases, _vendor_aliases = _alias_names(program.name)
 
     for task in _run_powershell(script):
         name = str(task.get("TaskName", "")).strip()
         path = str(task.get("TaskPath", "\\")).strip() or "\\"
-        if not name or not _matches_name(name, program.name):
+        if not name or not _matches_program(
+            name, program.name, direct_aliases
+        ):
             continue
         full = path.rstrip("\\") + "\\" + name
         if is_protected_task(full):
@@ -456,6 +700,37 @@ def _scan_tasks(
             items,
             seen,
             LeftoverItem("task", full, 0, "Tarea programada"),
+        )
+
+
+def _scan_firewall_rules(
+    program: InstalledProgram, items: list[LeftoverItem], seen: set[str]
+) -> None:
+    script = (
+        "Get-NetFirewallRule | "
+        "Select-Object Name,DisplayName | ConvertTo-Json -Compress"
+    )
+    direct_aliases, _vendor_aliases = _alias_names(program.name)
+
+    for rule in _run_powershell(script):
+        name = str(rule.get("Name", "")).strip()
+        display = str(rule.get("DisplayName", "")).strip()
+        if not name:
+            continue
+        if not (
+            _matches_program(name, program.name, direct_aliases)
+            or _matches_program(display, program.name, direct_aliases)
+        ):
+            continue
+        _add(
+            items,
+            seen,
+            LeftoverItem(
+                "firewall",
+                name,
+                0,
+                f"Regla de firewall: {display or name}",
+            ),
         )
 
 
@@ -478,7 +753,7 @@ def scan_leftovers(
         if search_roots is not None
         else _default_search_roots()
     )
-    extra_roots: tuple[Path, ...] = ()
+    extra_roots: list[Path] = []
 
     install_location = (program.install_location or "").strip().strip('"')
     install_path = Path(install_location) if install_location else None
@@ -490,9 +765,11 @@ def scan_leftovers(
     ):
         parent = install_path.parent
         if parent != Path(parent.anchor):
-            extra_roots = (parent,)
+            extra_roots.append(parent)
             if not _is_shared_root(parent) and parent not in roots:
                 roots.append(parent)
+
+    authorized = tuple(dict.fromkeys(extra_roots))
 
     if include_uninstall_key:
         key_path = _uninstall_key_path(program)
@@ -514,7 +791,7 @@ def scan_leftovers(
         items,
         seen,
         include_install_location=include_install_location,
-        extra_roots=extra_roots,
+        extra_roots=authorized,
     )
 
     if include_system:
@@ -522,5 +799,6 @@ def scan_leftovers(
         _scan_shortcuts(program, items, seen)
         _scan_services(program, items, seen)
         _scan_tasks(program, items, seen)
+        _scan_firewall_rules(program, items, seen)
 
     return items

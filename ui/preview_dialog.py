@@ -17,13 +17,14 @@ from PySide6.QtWidgets import (
 from core.formatting import format_bytes
 from core.models import InstalledProgram, LeftoverItem
 
-KIND_ORDER = ("folder", "file", "registry", "service", "task")
+KIND_ORDER = ("folder", "file", "registry", "service", "task", "firewall")
 KIND_LABELS = {
     "folder": "Carpetas",
     "file": "Archivos y accesos directos",
     "registry": "Claves del registro",
     "service": "Servicios",
     "task": "Tareas programadas",
+    "firewall": "Reglas de firewall",
 }
 
 

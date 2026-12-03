@@ -131,7 +131,7 @@ def test_folder_extending_program_name_is_detected(tmp_path):
     assert any(item.path.endswith("Foo App Data") for item in items)
 
 
-def test_folder_that_is_prefix_of_program_is_not_matched(tmp_path):
+def test_docker_vendor_folder_is_detected(tmp_path):
     root = tmp_path / "Local"
     root.mkdir()
     (root / "Docker").mkdir()
@@ -139,7 +139,47 @@ def test_folder_that_is_prefix_of_program_is_not_matched(tmp_path):
     program = InstalledProgram(name="Docker Desktop")
     items = scan_leftovers(program, search_roots=[root], include_system=False)
 
-    assert items == []
+    assert any(item.path.endswith("Docker") for item in items)
+
+
+def test_docker_alias_folders_are_detected(tmp_path):
+    root = tmp_path / "Local"
+    root.mkdir()
+    for name in ("Docker", "docker-secrets-engine", ".docker"):
+        (root / name).mkdir()
+
+    program = InstalledProgram(name="Docker Desktop")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    names = {Path(item.path).name for item in items if item.kind == "folder"}
+    assert {"Docker", "docker-secrets-engine", ".docker"} <= names
+
+
+def test_vendor_root_only_selects_the_installed_version(tmp_path):
+    root = tmp_path / "Documents"
+    vendor = root / "Sports Interactive"
+    vendor.mkdir(parents=True)
+    (vendor / "Football Manager 27").mkdir()
+    (vendor / "Football Manager 2023").mkdir()
+
+    program = InstalledProgram(name="Football Manager 27")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    names = {Path(item.path).name for item in items if item.kind == "folder"}
+    assert "Football Manager 27" in names
+    assert "Football Manager 2023" not in names
+
+
+def test_vendor_root_with_only_one_product_is_removed_whole(tmp_path):
+    root = tmp_path / "LocalLow"
+    vendor = root / "Sports Interactive"
+    vendor.mkdir(parents=True)
+    (vendor / "Football Manager 27").mkdir()
+
+    program = InstalledProgram(name="Football Manager 27")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert any(Path(item.path) == vendor for item in items)
 
 
 def test_short_program_name_does_not_match_longer_folder(tmp_path):
@@ -259,3 +299,98 @@ def test_install_location_can_be_excluded(tmp_path):
     )
 
     assert items == []
+
+
+def test_vendor_registry_root_is_detected(monkeypatch):
+    from core import leftovers as leftovers_module
+
+    def fake_children(_root, path, _view):
+        if path.casefold() == "software":
+            return ["Sports Interactive"]
+        if path.casefold() == r"software\sports interactive":
+            return ["Football Manager 27"]
+        return []
+
+    monkeypatch.setattr(leftovers_module, "_registry_children", fake_children)
+    items = []
+    leftovers_module._scan_registry(
+        InstalledProgram(name="Football Manager 27"), items, set()
+    )
+
+    assert any(
+        item.kind == "registry"
+        and item.path.endswith("Sports Interactive")
+        for item in items
+    )
+
+
+def test_vendor_registry_keeps_only_the_matching_version(monkeypatch):
+    from core import leftovers as leftovers_module
+
+    def fake_children(_root, path, _view):
+        if path.casefold() == "software":
+            return ["Sports Interactive"]
+        if path.casefold() == r"software\sports interactive":
+            return ["Football Manager 27", "Football Manager 2023"]
+        return []
+
+    monkeypatch.setattr(leftovers_module, "_registry_children", fake_children)
+    items = []
+    leftovers_module._scan_registry(
+        InstalledProgram(name="Football Manager 27"), items, set()
+    )
+
+    paths = [item.path for item in items]
+    assert any(path.endswith(r"Sports Interactive\Football Manager 27") for path in paths)
+    assert not any("Football Manager 2023" in path for path in paths)
+
+
+def test_tiktok_registry_key_is_detected(monkeypatch):
+    from core import leftovers as leftovers_module
+
+    def fake_children(_root, path, _view):
+        if path.casefold() == "software":
+            return ["tiktoklivestudio"]
+        return []
+
+    monkeypatch.setattr(leftovers_module, "_registry_children", fake_children)
+    items = []
+    leftovers_module._scan_registry(
+        InstalledProgram(name="TikTok LIVE Studio"), items, set()
+    )
+
+    assert any(
+        item.kind == "registry" and item.path.endswith("tiktoklivestudio")
+        for item in items
+    )
+
+
+def test_tiktok_folder_of_another_app_is_not_matched(tmp_path):
+    root = tmp_path / "Local"
+    root.mkdir()
+    (root / "TikTok").mkdir()
+
+    program = InstalledProgram(name="TikTok LIVE Studio")
+    items = scan_leftovers(program, search_roots=[root], include_system=False)
+
+    assert items == []
+
+
+def test_docker_firewall_rule_is_detected(monkeypatch):
+    from core import leftovers as leftovers_module
+
+    monkeypatch.setattr(
+        leftovers_module,
+        "_run_powershell",
+        lambda _script: [
+            {"Name": "{rule-1}", "DisplayName": "Docker Desktop Backend"},
+            {"Name": "{rule-2}", "DisplayName": "Otra regla del sistema"},
+        ],
+    )
+    items = []
+    leftovers_module._scan_firewall_rules(
+        InstalledProgram(name="Docker Desktop"), items, set()
+    )
+
+    assert [item.path for item in items] == ["{rule-1}"]
+    assert items[0].kind == "firewall"
