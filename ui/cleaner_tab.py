@@ -112,15 +112,7 @@ class CleanerTab(QWidget):
             )
             return
 
-        answer = QMessageBox.question(
-            self,
-            "Limpiar el equipo",
-            f"Se van a limpiar {len(selected)} categoría(s) de forma permanente.\n\n"
-            "No se tocarán documentos, descargas, escritorio ni contraseñas.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer != QMessageBox.Yes:
+        if not self._confirm_clean(len(selected)):
             return
 
         categories = list(selected)
@@ -133,6 +125,20 @@ class CleanerTab(QWidget):
             lambda: [clean(category) for category in categories],
             self._after_clean,
         )
+
+    def _confirm_clean(self, count: int) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Limpiar el equipo")
+        box.setText(
+            f"Se van a limpiar {count} categoría(s) de forma permanente.\n\n"
+            "No se tocarán documentos, descargas, escritorio ni contraseñas."
+        )
+        accept = box.addButton("Sí, limpiar", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() is accept
 
     def _after_clean(self, results) -> None:
         freed = sum(result.freed_bytes for result in results)

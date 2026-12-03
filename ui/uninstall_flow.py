@@ -29,17 +29,20 @@ class UninstallFlow(QObject):
     def start(self) -> None:
         command = build_uninstall_command(self.program) or ""
         command_line = f"\n\nComando: {command}" if command else ""
-        answer = QMessageBox.question(
-            self.parent_widget,
-            "Desinstalar por completo",
+        box = QMessageBox(self.parent_widget)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Desinstalar por completo")
+        box.setText(
             f"Se ejecutará el desinstalador oficial de «{self.program.name}»."
             f"{command_line}\n\n"
             "Cuando termine, CeroRastro buscará los restos y te mostrará una vista "
-            "previa antes de borrar nada de forma permanente.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            "previa antes de borrar nada de forma permanente."
         )
-        if answer != QMessageBox.Yes:
+        accept = box.addButton("Sí, desinstalar", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        if box.clickedButton() is not accept:
             self._finish()
             return
 
@@ -55,17 +58,20 @@ class UninstallFlow(QObject):
         log_action(f"Desinstalador de {self.program.name} terminó con código {code}")
         include_install = True
         if code not in (0, 3010):
-            answer = QMessageBox.warning(
-                self.parent_widget,
-                "El desinstalador no terminó bien",
+            box = QMessageBox(self.parent_widget)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("El desinstalador no terminó bien")
+            box.setText(
                 f"El desinstalador terminó con el código {code}. Puede que lo hayas "
                 "cancelado o que el programa siga instalado.\n\n"
                 "Por seguridad no se incluirá su carpeta de instalación. "
-                "¿Quieres buscar otros restos de todos modos?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                "¿Quieres buscar otros restos de todos modos?"
             )
-            if answer != QMessageBox.Yes:
+            accept = box.addButton("Sí, buscar restos", QMessageBox.AcceptRole)
+            cancel = box.addButton("No, terminar", QMessageBox.RejectRole)
+            box.setDefaultButton(cancel)
+            box.exec()
+            if box.clickedButton() is not accept:
                 self._finish()
                 return
             include_install = False
