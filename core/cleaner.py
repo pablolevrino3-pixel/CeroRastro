@@ -66,7 +66,7 @@ def _on_rm_error(function, path, exc) -> None:
 
 
 def _path_size(path: Path) -> int:
-    if _is_reparse(path):
+    if _has_reparse_ancestor(path):
         return 0
     try:
         if path.is_file():

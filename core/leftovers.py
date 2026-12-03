@@ -357,7 +357,15 @@ def _scan_services(
         matches = _matches_name(name, program.name) or _matches_name(
             display, program.name
         )
-        if not matches and install_path is not None and not _is_shared_root(install_path):
+        path_match_allowed = False
+        if install_path is not None and not _is_shared_root(install_path):
+            # Si la carpeta cuelga directamente de Program Files, solo se usa la
+            # ruta cuando su nombre coincide con el programa. Así una entrada
+            # maliciosa no arrastra los servicios de todo un proveedor.
+            path_match_allowed = not _is_shared_root(
+                install_path.parent
+            ) or _matches_name(install_path.name, program.name)
+        if not matches and path_match_allowed:
             executable = _service_executable(path_name)
             if executable is not None:
                 try:
