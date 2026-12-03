@@ -424,7 +424,7 @@ def _clean_special(category: CleanCategory, result: CleanResult) -> None:
 
 def _clean_path(path: Path, result: CleanResult) -> None:
     if _is_own_runtime(path):
-        result.failed.append(f"{path}: en uso por CeroRastro, se conserva")
+        # Es la carpeta con la que se está ejecutando CeroRastro; se conserva.
         return
 
     if _has_reparse_ancestor(path):
@@ -459,7 +459,6 @@ def _clean_path(path: Path, result: CleanResult) -> None:
 
     for child in children:
         if _is_own_runtime(child):
-            result.failed.append(f"{child}: en uso por CeroRastro, se conserva")
             continue
         try:
             if _is_reparse(child):

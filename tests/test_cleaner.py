@@ -114,7 +114,7 @@ def test_cleaner_keeps_its_own_runtime_folder(monkeypatch, tmp_path):
 
     assert (runtime / "python313.dll").exists()
     assert not (tmp_path / "other.txt").exists()
-    assert any("CeroRastro" in failure for failure in result.failed)
+    assert result.failed == []
 
 
 def test_measure_does_not_count_own_runtime(monkeypatch, tmp_path):
