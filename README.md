@@ -58,9 +58,22 @@ Resultado: `dist\CeroRastro.exe` (un único archivo, con UAC y sin consola).
 - Solo se borran rutas dentro de raíces permitidas.
 - La coincidencia de restos es conservadora; los candidatos dudosos aparecen
   desmarcados.
+- La confirmación final siempre responde: si el nombre no coincide, avisa y no
+  borra nada.
 - Archivos bloqueados se programan para borrarse al reiniciar.
 - El registro de acciones está en `%LOCALAPPDATA%\CeroRastro\logs\app.log` y no
   contiene copias de lo eliminado.
+
+## Si un borrado no responde
+
+1. Cierra cualquier instancia anterior de CeroRastro antes de abrir el `.exe`
+   nuevo.
+2. En la confirmación final, escribe el nombre **exacto** que aparece en el
+   programa. Si no coincide, la app muestra un aviso; no se borra nada.
+3. En la pestaña **Limpiar**, marca las categorías y pulsa **Limpiar
+   seleccionado**; después confirma con **Sí**.
+4. Revisa `%LOCALAPPDATA%\CeroRastro\logs\app.log` para ver si la acción llegó a
+   ejecutarse.
 
 ## Pruebas
 
