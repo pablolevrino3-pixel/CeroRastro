@@ -45,6 +45,18 @@ def _is_reparse(path: Path) -> bool:
     return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+def _has_reparse_ancestor(path: Path) -> bool:
+    """True si alguna carpeta padre es una unión o enlace simbólico."""
+    current = path
+    while True:
+        if _is_reparse(current):
+            return True
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+
+
 def _on_rm_error(function, path, exc) -> None:
     try:
         os.chmod(path, stat.S_IWRITE)
@@ -265,8 +277,8 @@ def _clean_special(category: CleanCategory, result: CleanResult) -> None:
 
 
 def _clean_path(path: Path, result: CleanResult) -> None:
-    if _is_reparse(path):
-        result.failed.append(f"{path}: es un enlace, no se sigue")
+    if _has_reparse_ancestor(path):
+        result.failed.append(f"{path}: es un enlace o está dentro de uno, no se sigue")
         return
 
     try:
