@@ -2,6 +2,7 @@
 
 import os
 import re
+import winreg
 from pathlib import Path
 
 # --- Rutas del sistema -------------------------------------------------------
@@ -286,6 +287,52 @@ REGISTRY_BLOCKED = (
     r"HKCU\SOFTWARE\POLICIES",
     r"HKCU\SOFTWARE\WOW6432NODE",
 )
+
+# Valores del PATH que CeroRastro puede editar para quitar una entrada muerta.
+# No se borra la clave ni el valor completo: solo el segmento que sobra.
+PATH_SCOPES = {
+    r"HKCU\Environment\Path": (
+        winreg.HKEY_CURRENT_USER,
+        "Environment",
+        "PATH del usuario",
+    ),
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment\Path": (
+        winreg.HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        "PATH del sistema",
+    ),
+}
+
+
+def is_protected_path_entry(entry: str) -> bool:
+    """True si una entrada del PATH es esencial y no debe quitarse nunca."""
+    raw = (entry or "").strip().strip('"').strip()
+    if not raw:
+        return True
+
+    expanded = os.path.expandvars(raw)
+    # Variables sin resolver: mejor no tocar nada.
+    if "%" in expanded:
+        return True
+
+    path = Path(expanded)
+    if not path.is_absolute():
+        return True
+
+    resolved = _resolved(path)
+    if resolved == Path(resolved.anchor):
+        return True
+
+    # Todo lo que cuelga de Windows es intocable, no solo C:\Windows.
+    if _is_under(resolved, _resolved(Path(r"C:\Windows"))):
+        return True
+
+    for root in _protected_exact():
+        if resolved == _resolved(root):
+            return True
+
+    return False
+
 
 PROTECTED_SERVICES = {
     "appinfo",

@@ -21,6 +21,8 @@ forma **permanente**. No hay cuarentena, copia de seguridad ni restauración.
 - Detecta restos por nombre, por alias conocidos (Docker, TikTok) y por carpetas
   de fabricante con varias versiones (Sports Interactive / Football Manager).
   También encuentra datos de partidas en `Documents\Sports Interactive`.
+- Limpia entradas muertas del PATH del usuario y del sistema: si una entrada
+  apunta a una carpeta que ya no existe, la quita sin tocar el resto del valor.
 - Incluye **Restos de un programa…** para limpiar lo que dejó un programa que ya
   desinstalaste y que por tanto ya no aparece en la lista.
 - Limpia temporales, cachés de navegadores, miniaturas, volcados de fallos,
@@ -66,6 +68,8 @@ Resultado: `dist\CeroRastro.exe` (un único archivo, con UAC y sin consola).
   que quieras conservar.
 - La única excepción dentro de `Documents` es
   `Sports Interactive\Football Manager *`, y siempre aparece en la vista previa.
+- Del PATH solo se quita el segmento exacto que apunta a una carpeta
+  desaparecida. Nunca se borra el valor completo ni entradas del sistema.
 - Archivos bloqueados se programan para borrarse al reiniciar.
 - El registro de acciones está en `%LOCALAPPDATA%\CeroRastro\logs\app.log` y no
   contiene copias de lo eliminado.

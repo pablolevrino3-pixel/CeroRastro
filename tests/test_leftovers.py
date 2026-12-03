@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from core.leftovers import scan_leftovers
+from core.leftovers import _scan_path_entries, scan_leftovers
 from core.models import InstalledProgram
 
 
@@ -394,3 +394,58 @@ def test_docker_firewall_rule_is_detected(monkeypatch):
 
     assert [item.path for item in items] == ["{rule-1}"]
     assert items[0].kind == "firewall"
+
+def _temporary_path_scope(monkeypatch, value):
+    name = f"CeroRastroPath_{uuid.uuid4().hex}"
+    key_path = rf"Software\{name}"
+    scope = rf"HKCU\{key_path}\Path"
+    key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path)
+    try:
+        winreg.SetValueEx(key, "Path", 0, winreg.REG_EXPAND_SZ, value)
+    finally:
+        key.Close()
+    monkeypatch.setattr(
+        "core.leftovers.PATH_SCOPES",
+        {scope: (winreg.HKEY_CURRENT_USER, key_path, "PATH de prueba")},
+    )
+    return key_path, scope
+
+
+def test_dead_path_entry_is_detected(monkeypatch):
+    key_path, scope = _temporary_path_scope(
+        monkeypatch, r"C:\CeroRastroNoExiste\Foo App;C:\Windows\System32"
+    )
+    try:
+        items = []
+        _scan_path_entries(InstalledProgram(name="Foo App"), items, set(), [])
+
+        assert len(items) == 1
+        assert items[0].kind == "path"
+        assert items[0].path == r"C:\CeroRastroNoExiste\Foo App"
+        assert items[0].scope == scope
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def test_live_path_entry_is_not_detected(monkeypatch, tmp_path):
+    live = tmp_path / "Foo App"
+    live.mkdir()
+    key_path, _scope = _temporary_path_scope(monkeypatch, str(live))
+    try:
+        items = []
+        _scan_path_entries(InstalledProgram(name="Foo App"), items, set(), [])
+
+        assert items == []
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def test_protected_path_entry_is_not_detected(monkeypatch):
+    key_path, _scope = _temporary_path_scope(monkeypatch, r"C:\Windows\System32")
+    try:
+        items = []
+        _scan_path_entries(InstalledProgram(name="System32"), items, set(), [])
+
+        assert items == []
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)

@@ -10,7 +10,9 @@ from pathlib import Path
 from core.commandline import resolve_executable, split_windows_command
 from core.models import InstalledProgram, LeftoverItem
 from core.safety import (
+    PATH_SCOPES,
     is_protected_path,
+    is_protected_path_entry,
     is_protected_service,
     is_protected_task,
     is_safe_path,
@@ -734,6 +736,108 @@ def _scan_firewall_rules(
         )
 
 
+def _read_path_value(scope: str) -> str:
+    hive, subkey, _label = PATH_SCOPES[scope]
+    try:
+        with winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ) as key:
+            value, _kind = winreg.QueryValueEx(key, "Path")
+    except OSError:
+        return ""
+    return str(value)
+
+
+def _path_entry_candidates(entry: str) -> list[str]:
+    """Nombres de carpeta de una entrada del PATH, del más cercano al más lejano."""
+    expanded = os.path.expandvars(entry.strip().strip('"'))
+    try:
+        parts = [
+            part
+            for part in Path(expanded).parts
+            if part not in ("\\", "/") and not part.endswith(":")
+        ]
+    except (OSError, ValueError):
+        return []
+    return parts[-3:]
+
+
+def _path_entry_is_gone(entry: str, leftover_folders: list[Path]) -> bool:
+    """True si la carpeta de la entrada ya no existe o es un resto detectado."""
+    expanded = os.path.expandvars(entry.strip().strip('"'))
+    try:
+        path = Path(expanded)
+    except (OSError, ValueError):
+        return False
+    if not path.is_absolute():
+        return False
+    if not path.exists():
+        return True
+
+    try:
+        resolved = path.resolve(strict=False)
+    except OSError:
+        return False
+    for folder in leftover_folders:
+        try:
+            if resolved == folder or resolved.is_relative_to(folder):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _resolved_folders(items: list[LeftoverItem]) -> list[Path]:
+    folders: list[Path] = []
+    for item in items:
+        if item.kind != "folder":
+            continue
+        try:
+            folders.append(Path(item.path).resolve(strict=False))
+        except OSError:
+            continue
+    return folders
+
+
+def _scan_path_entries(
+    program: InstalledProgram,
+    items: list[LeftoverItem],
+    seen: set[str],
+    leftover_folders: list[Path],
+) -> None:
+    """Busca entradas del PATH que apunten a carpetas ya desaparecidas."""
+    direct_aliases, _vendor_aliases = _alias_names(program.name)
+
+    for scope, (_hive, _subkey, label) in PATH_SCOPES.items():
+        raw = _read_path_value(scope)
+        if not raw:
+            continue
+        for part in raw.split(";"):
+            entry = part.strip().strip('"').strip()
+            if not entry or is_protected_path_entry(entry):
+                continue
+            candidates = _path_entry_candidates(entry)
+            if not any(
+                _matches_program(candidate, program.name, direct_aliases)
+                for candidate in candidates
+            ):
+                continue
+            if not _path_entry_is_gone(entry, leftover_folders):
+                continue
+
+            key = f"{scope}|{entry}".casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append(
+                LeftoverItem(
+                    "path",
+                    entry,
+                    0,
+                    f"Entrada muerta en el {label}",
+                    scope=scope,
+                )
+            )
+
+
 def scan_leftovers(
     program: InstalledProgram,
     search_roots: list[Path] | None = None,
@@ -797,6 +901,7 @@ def scan_leftovers(
     if include_system:
         _scan_registry(program, items, seen)
         _scan_shortcuts(program, items, seen)
+        _scan_path_entries(program, items, seen, _resolved_folders(items))
         _scan_services(program, items, seen)
         _scan_tasks(program, items, seen)
         _scan_firewall_rules(program, items, seen)

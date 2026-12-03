@@ -10,6 +10,8 @@ from pathlib import Path
 
 from core.models import DeleteResult, LeftoverItem
 from core.safety import (
+    PATH_SCOPES,
+    is_protected_path_entry,
     is_protected_registry,
     is_protected_service,
     is_protected_task,
@@ -187,6 +189,50 @@ def _delete_firewall_rule(name: str) -> None:
         raise OSError(completed.stderr.strip() or completed.stdout.strip())
 
 
+def _normalize_path_entry(entry: str) -> str:
+    text = os.path.expandvars((entry or "").strip().strip('"').strip())
+    if not text:
+        return ""
+    try:
+        return str(Path(text).resolve(strict=False)).rstrip("\\").casefold()
+    except (OSError, ValueError):
+        return text.rstrip("\\").casefold()
+
+
+def _broadcast_environment_change() -> None:
+    """Avisa a los procesos nuevos de que el PATH cambió."""
+    try:
+        ctypes.windll.user32.SendMessageTimeoutW(
+            0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000, None
+        )
+    except Exception:
+        pass
+
+
+def _delete_path_entry(scope: str, entry: str) -> None:
+    """Quita una sola entrada del PATH, sin tocar el resto del valor."""
+    if scope not in PATH_SCOPES:
+        raise PermissionError(f"PATH no autorizado: {scope}")
+    if is_protected_path_entry(entry):
+        raise PermissionError(f"Entrada de PATH protegida: {entry}")
+
+    hive, subkey, _label = PATH_SCOPES[scope]
+    target = _normalize_path_entry(entry)
+    with winreg.OpenKey(
+        hive, subkey, 0, winreg.KEY_READ | winreg.KEY_WRITE
+    ) as key:
+        raw, kind = winreg.QueryValueEx(key, "Path")
+        parts = str(raw).split(";")
+        kept = [
+            part for part in parts if _normalize_path_entry(part) != target
+        ]
+        if len(kept) == len(parts):
+            raise OSError(f"La entrada ya no está en {scope}: {entry}")
+        winreg.SetValueEx(key, "Path", 0, kind, ";".join(kept))
+
+    _broadcast_environment_change()
+
+
 def delete_items(
     items: list[LeftoverItem], extra_roots: tuple[Path, ...] = ()
 ) -> DeleteResult:
@@ -203,7 +249,9 @@ def delete_items(
 
         target: Path | None = None
         try:
-            if item.kind == "registry":
+            if item.kind == "path":
+                _delete_path_entry(item.scope, item.path)
+            elif item.kind == "registry":
                 if is_protected_registry(item.path):
                     result.failed.append(f"{item.path}: clave protegida")
                     continue

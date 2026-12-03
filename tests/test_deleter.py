@@ -169,3 +169,73 @@ def test_readonly_folder_is_deleted():
 
     assert result.deleted == 1
     assert not folder.exists()
+
+def _temporary_path_scope(monkeypatch, value):
+    name = f"CeroRastroPath_{uuid.uuid4().hex}"
+    key_path = rf"Software\{name}"
+    scope = rf"HKCU\{key_path}\Path"
+    key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path)
+    try:
+        winreg.SetValueEx(key, "Path", 0, winreg.REG_EXPAND_SZ, value)
+    finally:
+        key.Close()
+    monkeypatch.setattr(
+        "core.deleter.PATH_SCOPES",
+        {scope: (winreg.HKEY_CURRENT_USER, key_path, "PATH de prueba")},
+    )
+    monkeypatch.setattr("core.deleter._broadcast_environment_change", lambda: None)
+    return key_path, scope
+
+
+def _read_test_path(key_path):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ) as key:
+        return winreg.QueryValueEx(key, "Path")
+
+
+def test_path_entry_is_removed_and_rest_is_preserved(monkeypatch):
+    original = r"C:\Ghost\Foo App;C:\Windows\System32;%USERPROFILE%\bin"
+    key_path, scope = _temporary_path_scope(monkeypatch, original)
+    try:
+        result = delete_items(
+            [LeftoverItem("path", r"C:\Ghost\Foo App", 0, "muerta", scope=scope)]
+        )
+
+        assert result.deleted == 1
+        assert result.failed == []
+        value, kind = _read_test_path(key_path)
+        assert value == r"C:\Windows\System32;%USERPROFILE%\bin"
+        assert kind == winreg.REG_EXPAND_SZ
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def test_protected_path_entry_is_refused(monkeypatch):
+    key_path, scope = _temporary_path_scope(monkeypatch, r"C:\Windows\System32")
+    try:
+        result = delete_items(
+            [LeftoverItem("path", r"C:\Windows\System32", 0, "protegida", scope=scope)]
+        )
+
+        assert result.deleted == 0
+        assert result.failed
+        value, _kind = _read_test_path(key_path)
+        assert value == r"C:\Windows\System32"
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def test_unknown_path_scope_is_refused():
+    result = delete_items(
+        [
+            LeftoverItem(
+                "path",
+                r"C:\Ghost\Foo App",
+                0,
+                "muerta",
+                scope=r"HKCU\Environment\Path2",
+            )
+        ]
+    )
+
+    assert result.deleted == 0
+    assert result.failed

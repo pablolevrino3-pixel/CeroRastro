@@ -29,6 +29,7 @@ class LeftoverItem:
     size_bytes: int = 0
     detail: str = ""
     checked: bool = True
+    scope: str = ""
 
 
 @dataclass
