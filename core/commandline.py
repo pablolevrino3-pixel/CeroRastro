@@ -80,15 +80,15 @@ def resolve_executable(args: list[str]) -> tuple[str, list[str]] | None:
         else:
             return None
 
+    found = shutil.which(executable)
+    if found:
+        executable = found
+
     if Path(executable).name.casefold() in SHELL_INTERPRETERS:
         return None
 
     if Path(executable).suffix.casefold() not in (".exe", ".com"):
         return None
-
-    found = shutil.which(executable)
-    if found:
-        executable = found
 
     try:
         if not Path(executable).is_file():

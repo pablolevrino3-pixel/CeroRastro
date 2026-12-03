@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import uuid
 import winreg
@@ -90,6 +91,27 @@ def test_junction_inside_folder_is_not_followed(tmp_path):
 
     assert result.deleted == 1
     assert (target / "keep.txt").exists()
+
+
+def test_folder_outside_allowed_roots_is_deleted_with_extra_root():
+    base = Path(r"C:\Users\Public") / f"CeroRastroTest_{uuid.uuid4().hex}"
+    folder = base / "Foo"
+    try:
+        folder.mkdir(parents=True)
+    except OSError:
+        pytest.skip("no se pudo crear la carpeta de prueba")
+    (folder / "x.txt").write_text("x", encoding="utf-8")
+
+    try:
+        result = delete_items(
+            [LeftoverItem("folder", str(folder), 1, "prueba")],
+            extra_roots=(base,),
+        )
+
+        assert result.deleted == 1
+        assert not folder.exists()
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def test_readonly_folder_is_deleted():

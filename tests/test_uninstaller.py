@@ -1,7 +1,12 @@
 import sys
 
 from core.models import InstalledProgram
-from core.uninstaller import build_uninstall_command, run_uninstaller
+from core.uninstaller import (
+    _prepare_arguments,
+    build_uninstall_command,
+    resolve_uninstall_command,
+    run_uninstaller,
+)
 
 
 def test_quoted_path_with_spaces_is_preserved():
@@ -55,6 +60,7 @@ def test_missing_executable_returns_minus_one():
     )
 
     assert run_uninstaller(program) == -1
+    assert resolve_uninstall_command(program) is None
 
 
 def test_run_uninstaller_returns_exit_code_and_ticks():
@@ -74,3 +80,22 @@ def test_shell_interpreter_is_refused():
     program = InstalledProgram(name="Foo", uninstall_string="cmd.exe /c exit 3")
 
     assert run_uninstaller(program) == -1
+
+
+def test_winget_gets_unattended_flags():
+    arguments = _prepare_arguments(
+        r"C:\Users\Foo\AppData\Local\Microsoft\WindowsApps\winget.EXE",
+        ["uninstall", "--product-code", "OWASP.Amass"],
+    )
+
+    assert "--silent" in arguments
+    assert "--accept-source-agreements" in arguments
+    assert "--disable-interactivity" in arguments
+
+
+def test_non_winget_arguments_are_not_changed():
+    arguments = _prepare_arguments(
+        r"C:\Program Files\Foo\uninstall.exe", ["/S"]
+    )
+
+    assert arguments == ["/S"]

@@ -1,4 +1,9 @@
+import shutil
+import uuid
+import winreg
 from pathlib import Path
+
+import pytest
 
 from core.leftovers import scan_leftovers
 from core.models import InstalledProgram
@@ -157,6 +162,70 @@ def test_single_word_vendor_root_is_not_matched(tmp_path):
     items = scan_leftovers(program, search_roots=[root], include_system=False)
 
     assert items == []
+
+
+def test_uninstall_key_is_included_when_requested():
+    key_name = f"CeroRastroTest_{uuid.uuid4().hex}"
+    key_path = (
+        rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{key_name}"
+    )
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "CeroRastroTest")
+
+    try:
+        program = InstalledProgram(
+            name="CeroRastroTest", hive="HKCU", key_name=key_name
+        )
+        items = scan_leftovers(
+            program,
+            search_roots=[],
+            include_system=False,
+            include_uninstall_key=True,
+        )
+
+        assert any(
+            item.kind == "registry" and key_name in item.path for item in items
+        )
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def test_uninstall_key_is_not_included_by_default():
+    key_name = f"CeroRastroTest_{uuid.uuid4().hex}"
+    key_path = (
+        rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{key_name}"
+    )
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path):
+        pass
+
+    try:
+        program = InstalledProgram(
+            name="CeroRastroTest", hive="HKCU", key_name=key_name
+        )
+        items = scan_leftovers(program, search_roots=[], include_system=False)
+
+        assert not any(item.kind == "registry" for item in items)
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
+def test_install_location_outside_allowed_roots_is_included():
+    base = Path(r"C:\Users\Public") / f"CeroRastroTest_{uuid.uuid4().hex}"
+    install = base / "Foo"
+    try:
+        install.mkdir(parents=True)
+    except OSError:
+        pytest.skip("no se pudo crear la carpeta de prueba")
+
+    try:
+        program = InstalledProgram(name="Foo", install_location=str(install))
+        items = scan_leftovers(program, search_roots=[], include_system=False)
+
+        assert any(
+            item.kind == "folder" and item.path == str(install) for item in items
+        )
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def test_install_location_can_be_excluded(tmp_path):

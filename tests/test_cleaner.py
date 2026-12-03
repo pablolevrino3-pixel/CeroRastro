@@ -99,6 +99,39 @@ def test_cleaner_does_not_follow_junctions(tmp_path):
     assert (target / "keep.txt").exists()
 
 
+def test_cleaner_keeps_its_own_runtime_folder(monkeypatch, tmp_path):
+    import sys
+
+    runtime = tmp_path / "_MEI12345"
+    runtime.mkdir()
+    (runtime / "python313.dll").write_text("dll", encoding="utf-8")
+    (tmp_path / "other.txt").write_text("x", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "_MEIPASS", str(runtime), raising=False)
+
+    category = CleanCategory("test", "Test", "", [str(tmp_path)])
+    result = clean(category)
+
+    assert (runtime / "python313.dll").exists()
+    assert not (tmp_path / "other.txt").exists()
+    assert any("CeroRastro" in failure for failure in result.failed)
+
+
+def test_measure_does_not_count_own_runtime(monkeypatch, tmp_path):
+    import sys
+
+    runtime = tmp_path / "_MEI12345"
+    runtime.mkdir()
+    (runtime / "big.bin").write_bytes(b"x" * 500)
+    (tmp_path / "other.txt").write_text("x" * 10, encoding="utf-8")
+
+    monkeypatch.setattr(sys, "_MEIPASS", str(runtime), raising=False)
+
+    category = CleanCategory("test", "Test", "", [str(tmp_path)])
+
+    assert measure(category) == 10
+
+
 def test_cleaner_refuses_root_junction(tmp_path):
     target = tmp_path / "target"
     target.mkdir()

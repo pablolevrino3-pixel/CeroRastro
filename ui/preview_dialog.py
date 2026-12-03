@@ -73,6 +73,8 @@ class PreviewDialog(QDialog):
         cancel = buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
         delete = buttons.addButton("Borrar definitivamente", QDialogButtonBox.AcceptRole)
         delete.setObjectName("Danger")
+        delete.setDefault(True)
+        cancel.setAutoDefault(False)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
 
@@ -80,9 +82,12 @@ class PreviewDialog(QDialog):
         bottom.addWidget(self.total_label, 1)
         bottom.addWidget(select_all)
         bottom.addWidget(select_none)
-        bottom.addWidget(cancel)
-        bottom.addWidget(delete)
         layout.addLayout(bottom)
+
+        button_row = QHBoxLayout()
+        button_row.addStretch(1)
+        button_row.addWidget(buttons)
+        layout.addLayout(button_row)
 
         self._populate()
         self._update_total()

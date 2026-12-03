@@ -4,6 +4,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -57,6 +58,28 @@ def _has_reparse_ancestor(path: Path) -> bool:
         current = parent
 
 
+def _own_runtime_roots() -> tuple[Path, ...]:
+    """Carpetas que usa CeroRastro mientras está abierto (PyInstaller)."""
+    meipass = getattr(sys, "_MEIPASS", "")
+    if not meipass:
+        return ()
+    try:
+        return (Path(meipass).resolve(),)
+    except OSError:
+        return ()
+
+
+def _is_own_runtime(path: Path) -> bool:
+    try:
+        candidate = path.resolve()
+    except OSError:
+        return False
+    for root in _own_runtime_roots():
+        if candidate == root or root in candidate.parents:
+            return True
+    return False
+
+
 def _on_rm_error(function, path, exc) -> None:
     try:
         os.chmod(path, stat.S_IWRITE)
@@ -77,7 +100,12 @@ def _path_size(path: Path) -> int:
     total = 0
     try:
         for root, dirs, files in os.walk(path):
-            dirs[:] = [name for name in dirs if not _is_reparse(Path(root) / name)]
+            dirs[:] = [
+                name
+                for name in dirs
+                if not _is_reparse(Path(root) / name)
+                and not _is_own_runtime(Path(root) / name)
+            ]
             for name in files:
                 try:
                     total += (Path(root) / name).stat().st_size
@@ -110,42 +138,124 @@ def _existing(paths: list[Path]) -> list[str]:
     return [str(path) for path in paths if _exists(path)]
 
 
+def _chromium_cache_paths(user_data: Path) -> list[Path]:
+    paths: list[Path] = []
+    for name in ("ShaderCache", "GrShaderCache", "GraphiteDawnCache", "DawnCache"):
+        candidate = user_data / name
+        if candidate.is_dir():
+            paths.append(candidate)
+
+    try:
+        profiles = [path for path in user_data.iterdir() if path.is_dir()]
+    except OSError:
+        return paths
+
+    for profile in profiles:
+        for name in (
+            "Cache",
+            "Code Cache",
+            "GPUCache",
+            "ShaderCache",
+            "GrShaderCache",
+            "GraphiteDawnCache",
+            "DawnCache",
+        ):
+            candidate = profile / name
+            if candidate.is_dir():
+                paths.append(candidate)
+
+    return paths
+
+
 def _browser_cache_paths() -> list[Path]:
     local = _local_appdata()
     roaming = _roaming_appdata()
-    candidates = [
-        local / "Google" / "Chrome" / "User Data" / "Default" / "Cache",
-        local / "Google" / "Chrome" / "User Data" / "Default" / "Code Cache",
-        local / "Google" / "Chrome" / "User Data" / "Default" / "GPUCache",
-        local / "Microsoft" / "Edge" / "User Data" / "Default" / "Cache",
-        local / "Microsoft" / "Edge" / "User Data" / "Default" / "Code Cache",
-        local / "Microsoft" / "Edge" / "User Data" / "Default" / "GPUCache",
-        local
-        / "BraveSoftware"
-        / "Brave-Browser"
-        / "User Data"
-        / "Default"
-        / "Cache",
-        local
-        / "BraveSoftware"
-        / "Brave-Browser"
-        / "User Data"
-        / "Default"
-        / "Code Cache",
-        roaming / "Opera Software" / "Opera Stable" / "Cache",
-        local / "Opera Software" / "Opera Stable" / "Cache",
-    ]
+    candidates: list[Path] = []
+
+    for user_data in (
+        local / "Google" / "Chrome" / "User Data",
+        local / "Microsoft" / "Edge" / "User Data",
+        local / "BraveSoftware" / "Brave-Browser" / "User Data",
+        local / "Vivaldi" / "User Data",
+    ):
+        candidates.extend(_chromium_cache_paths(user_data))
+
+    for profile_root in (
+        roaming / "Opera Software" / "Opera Stable",
+        local / "Opera Software" / "Opera Stable",
+    ):
+        for name in ("Cache", "Code Cache", "GPUCache", "ShaderCache"):
+            candidate = profile_root / name
+            if candidate.is_dir():
+                candidates.append(candidate)
 
     firefox_root = local / "Mozilla" / "Firefox" / "Profiles"
     if firefox_root.is_dir():
         try:
             for profile in firefox_root.iterdir():
-                if profile.is_dir():
-                    candidates.append(profile / "cache2")
+                if not profile.is_dir():
+                    continue
+                for name in ("cache2", "startupCache", "shader-cache"):
+                    candidate = profile / name
+                    if candidate.is_dir():
+                        candidates.append(candidate)
         except OSError:
             pass
 
     return candidates
+
+
+def _app_cache_paths() -> list[Path]:
+    roaming = _roaming_appdata()
+    local = _local_appdata()
+    candidates = [
+        roaming / "discord" / "Cache",
+        roaming / "discord" / "Code Cache",
+        roaming / "discord" / "GPUCache",
+        roaming / "Slack" / "Cache",
+        roaming / "Slack" / "Code Cache",
+        roaming / "Slack" / "GPUCache",
+        local / "Microsoft" / "Teams" / "Cache",
+        local / "Microsoft" / "Teams" / "Code Cache",
+        local / "Microsoft" / "Teams" / "GPUCache",
+        local / "Spotify" / "Data",
+    ]
+    return [path for path in candidates if path.is_dir()]
+
+
+def _graphics_cache_paths() -> list[Path]:
+    local = _local_appdata()
+    candidates = [
+        local / "D3DSCache",
+        local / "NVIDIA" / "DXCache",
+        local / "NVIDIA" / "GLCache",
+        local / "AMD" / "DxCache",
+        local / "AMD" / "GLCache",
+    ]
+    return [path for path in candidates if path.is_dir()]
+
+
+def _windows_update_paths() -> list[Path]:
+    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    candidate = system_root / "SoftwareDistribution" / "Download"
+    return [candidate] if candidate.is_dir() else []
+
+
+def _windows_log_paths() -> list[Path]:
+    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    candidates = [system_root / "Logs" / "CBS", system_root / "Logs" / "DISM"]
+    return [path for path in candidates if path.is_dir()]
+
+
+def _wer_paths() -> list[Path]:
+    wer = Path(r"C:\ProgramData") / "Microsoft" / "Windows" / "WER"
+    candidates = [wer / "ReportQueue", wer / "ReportArchive", wer / "Temp"]
+    return [path for path in candidates if path.is_dir()]
+
+
+def _inetcache_paths() -> list[Path]:
+    candidate = _local_appdata() / "Microsoft" / "Windows" / "INetCache"
+    return [candidate] if candidate.is_dir() else []
 
 
 def _thumbnail_paths() -> list[Path]:
@@ -188,10 +298,28 @@ def build_categories() -> list[CleanCategory]:
             _existing(_browser_cache_paths()),
         ),
         CleanCategory(
+            "app_caches",
+            "Cachés de aplicaciones",
+            "Caché de Discord, Slack, Teams y Spotify. No toca mensajes ni cuentas.",
+            _existing(_app_cache_paths()),
+        ),
+        CleanCategory(
+            "graphics_cache",
+            "Caché de gráficos",
+            "Caché de DirectX, NVIDIA y AMD. Se regenera sola.",
+            _existing(_graphics_cache_paths()),
+        ),
+        CleanCategory(
             "thumbnails",
             "Miniaturas e iconos",
             "Caché de miniaturas del Explorador de Windows.",
             [str(path) for path in _thumbnail_paths()],
+        ),
+        CleanCategory(
+            "inetcache",
+            "Caché de Internet",
+            "Caché temporal de Internet Explorer y componentes web.",
+            _existing(_inetcache_paths()),
         ),
         CleanCategory(
             "crash_dumps",
@@ -204,6 +332,12 @@ def build_categories() -> list[CleanCategory]:
                     system_root / "LiveKernelReports",
                 ]
             ),
+        ),
+        CleanCategory(
+            "wer",
+            "Informes de errores",
+            "Informes y volcados de errores de Windows.",
+            _existing(_wer_paths()),
         ),
         CleanCategory(
             "delivery_optimization",
@@ -222,6 +356,18 @@ def build_categories() -> list[CleanCategory]:
                     / "Cache"
                 ]
             ),
+        ),
+        CleanCategory(
+            "windows_update",
+            "Caché de Windows Update",
+            "Archivos de actualizaciones ya descargadas.",
+            _existing(_windows_update_paths()),
+        ),
+        CleanCategory(
+            "windows_logs",
+            "Registros de Windows",
+            "Registros de mantenimiento CBS y DISM.",
+            _existing(_windows_log_paths()),
         ),
         CleanCategory(
             "recyclebin",
@@ -277,6 +423,10 @@ def _clean_special(category: CleanCategory, result: CleanResult) -> None:
 
 
 def _clean_path(path: Path, result: CleanResult) -> None:
+    if _is_own_runtime(path):
+        result.failed.append(f"{path}: en uso por CeroRastro, se conserva")
+        return
+
     if _has_reparse_ancestor(path):
         result.failed.append(f"{path}: es un enlace o está dentro de uno, no se sigue")
         return
@@ -308,6 +458,9 @@ def _clean_path(path: Path, result: CleanResult) -> None:
         return
 
     for child in children:
+        if _is_own_runtime(child):
+            result.failed.append(f"{child}: en uso por CeroRastro, se conserva")
+            continue
         try:
             if _is_reparse(child):
                 # Se elimina el enlace, nunca su destino.

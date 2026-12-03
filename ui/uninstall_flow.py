@@ -1,5 +1,7 @@
 """Flujo completo: desinstalador oficial, vista previa y borrado definitivo."""
 
+from pathlib import Path
+
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QMessageBox
 
@@ -8,7 +10,11 @@ from core.formatting import format_bytes
 from core.leftovers import scan_leftovers
 from core.logging import log_action
 from core.models import InstalledProgram, LeftoverItem
-from core.uninstaller import build_uninstall_command, run_uninstaller
+from core.uninstaller import (
+    build_uninstall_command,
+    resolve_uninstall_command,
+    run_uninstaller,
+)
 from ui.confirm_dialog import ConfirmDialog
 from ui.preview_dialog import PreviewDialog
 from ui.workers import ProgressRunner
@@ -27,14 +33,26 @@ class UninstallFlow(QObject):
         self.runner = ProgressRunner(parent)
 
     def start(self) -> None:
-        command = build_uninstall_command(self.program) or ""
-        command_line = f"\n\nComando: {command}" if command else ""
+        command = build_uninstall_command(self.program)
+        if command is None:
+            QMessageBox.information(
+                self.parent_widget,
+                "Sin desinstalador",
+                f"«{self.program.name}» no tiene un desinstalador registrado.",
+            )
+            self._finish()
+            return
+
+        if resolve_uninstall_command(self.program) is None:
+            self._offer_manual_cleanup()
+            return
+
         box = QMessageBox(self.parent_widget)
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle("Desinstalar por completo")
         box.setText(
-            f"Se ejecutará el desinstalador oficial de «{self.program.name}»."
-            f"{command_line}\n\n"
+            f"Se ejecutará el desinstalador oficial de «{self.program.name}».\n\n"
+            f"Comando: {command}\n\n"
             "Cuando termine, CeroRastro buscará los restos y te mostrará una vista "
             "previa antes de borrar nada de forma permanente."
         )
@@ -54,9 +72,47 @@ class UninstallFlow(QObject):
             self._after_uninstall,
         )
 
+    def _offer_manual_cleanup(self) -> None:
+        box = QMessageBox(self.parent_widget)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Desinstalador no encontrado")
+        box.setText(
+            f"No se encontró el desinstalador oficial de «{self.program.name}».\n\n"
+            "Puede que ya esté desinstalado o que su entrada en el registro esté "
+            "rota. CeroRastro puede buscar la carpeta de instalación, la entrada "
+            "de desinstalación y otros restos, mostrártelos y borrarlos de forma "
+            "permanente."
+        )
+        accept = box.addButton("Sí, buscar y borrar restos", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        if box.clickedButton() is not accept:
+            self._finish()
+            return
+
+        log_action(
+            f"Desinstalador no encontrado; limpieza manual: {self.program.name}"
+        )
+        self.runner.run(
+            "Buscando restos",
+            "Buscando la carpeta de instalación, el registro y otros restos...",
+            lambda: scan_leftovers(
+                self.program,
+                include_install_location=True,
+                include_uninstall_key=True,
+            ),
+            self._show_preview,
+        )
+
     def _after_uninstall(self, code: int) -> None:
         log_action(f"Desinstalador de {self.program.name} terminó con código {code}")
+        if code == -1:
+            self._offer_manual_cleanup()
+            return
+
         include_install = True
+        include_uninstall_key = code in (0, 3010)
         if code not in (0, 3010):
             box = QMessageBox(self.parent_widget)
             box.setIcon(QMessageBox.Warning)
@@ -80,7 +136,9 @@ class UninstallFlow(QObject):
             "Buscando restos",
             "Buscando carpetas, registro, servicios y tareas que hayan quedado...",
             lambda: scan_leftovers(
-                self.program, include_install_location=include_install
+                self.program,
+                include_install_location=include_install,
+                include_uninstall_key=include_uninstall_key,
             ),
             lambda items: self._show_preview(items, include_install),
         )
@@ -127,10 +185,11 @@ class UninstallFlow(QObject):
         log_action(
             f"Borrado solicitado de {self.program.name}: {len(selected)} elementos"
         )
+        extra_roots = _extra_roots_for(selected)
         self.runner.run(
             "Borrando restos",
             "Borrando los restos seleccionados de forma permanente...",
-            lambda: delete_items(selected),
+            lambda: delete_items(selected, extra_roots=extra_roots),
             self._after_delete,
         )
 
@@ -167,6 +226,18 @@ class UninstallFlow(QObject):
             self.on_finished()
         if self in _ACTIVE_FLOWS:
             _ACTIVE_FLOWS.remove(self)
+
+
+def _extra_roots_for(items: list[LeftoverItem]) -> tuple[Path, ...]:
+    """Autoriza la carpeta padre de cada carpeta seleccionada, nunca la raíz."""
+    roots: list[Path] = []
+    for item in items:
+        if item.kind != "folder":
+            continue
+        parent = Path(item.path).parent
+        if parent != Path(parent.anchor):
+            roots.append(parent)
+    return tuple(dict.fromkeys(roots))
 
 
 def start_uninstall(parent, program: InstalledProgram, on_finished=None) -> UninstallFlow:

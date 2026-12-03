@@ -123,8 +123,41 @@ def _protected_exact() -> tuple[Path, ...]:
     )
 
 
-def is_safe_path(path: Path) -> bool:
-    """True solo si la ruta es borrable sin dañar Windows ni datos del usuario."""
+def is_protected_path(path: Path) -> bool:
+    """True si la ruta es crítica, aunque esté dentro de una raíz permitida."""
+    if not str(path).strip():
+        return True
+
+    resolved = _resolved(Path(path))
+    if not resolved.is_absolute():
+        return True
+
+    if resolved == Path(resolved.anchor):
+        return True
+
+    for root in _protected_exact():
+        if resolved == _resolved(root):
+            return True
+
+    start_menu = tuple(_resolved(root) for root in _start_menu_roots())
+    for root in _protected_trees():
+        resolved_root = _resolved(root)
+        if _is_under(resolved, resolved_root):
+            # El menú de inicio vive dentro de AppData\Microsoft y sí se puede tocar.
+            if any(_is_under(resolved, menu) for menu in start_menu):
+                break
+            return True
+
+    return False
+
+
+def is_safe_path(path: Path, extra_roots: tuple[Path, ...] = ()) -> bool:
+    """True solo si la ruta es borrable sin dañar Windows ni datos del usuario.
+
+    `extra_roots` autoriza una carpeta concreta fuera de las raíces habituales
+    (por ejemplo, la instalación de un juego en C:\\Games). Nunca autoriza la
+    raíz en sí, solo sus descendientes.
+    """
     if not str(path).strip():
         return False
 
@@ -135,9 +168,8 @@ def is_safe_path(path: Path) -> bool:
     if resolved == Path(resolved.anchor):
         return False
 
-    for root in _protected_exact():
-        if resolved == _resolved(root):
-            return False
+    if is_protected_path(resolved):
+        return False
 
     start_menu = tuple(_resolved(root) for root in _start_menu_roots())
     profile = _user_profile()
@@ -151,15 +183,7 @@ def is_safe_path(path: Path) -> bool:
         if _is_under(resolved, root):
             return resolved.suffix.casefold() in (".lnk", ".url")
 
-    for root in _protected_trees():
-        resolved_root = _resolved(root)
-        if _is_under(resolved, resolved_root):
-            # El menú de inicio vive dentro de AppData\Microsoft y sí se puede tocar.
-            if any(_is_under(resolved, menu) for menu in start_menu):
-                break
-            return False
-
-    for root in _allowed_roots():
+    for root in (*_allowed_roots(), *extra_roots):
         resolved_root = _resolved(root)
         if resolved_root != resolved and _is_under(resolved, resolved_root):
             return True

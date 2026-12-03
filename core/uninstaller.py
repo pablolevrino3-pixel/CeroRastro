@@ -27,6 +27,30 @@ def build_uninstall_command(program: InstalledProgram) -> str | None:
     return _convert_msi_repair(raw)
 
 
+def resolve_uninstall_command(
+    program: InstalledProgram,
+) -> tuple[str, list[str]] | None:
+    """Resuelve el ejecutable del desinstalador, o None si no se puede lanzar."""
+    command = build_uninstall_command(program)
+    if command is None:
+        return None
+    return resolve_executable(split_windows_command(command))
+
+
+def _prepare_arguments(executable: str, arguments: list[str]) -> list[str]:
+    """Evita que winget se quede esperando una confirmación invisible."""
+    prepared = list(arguments)
+    if Path(executable).name.casefold() == "winget.exe":
+        for flag in (
+            "--silent",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+        ):
+            if flag not in prepared:
+                prepared.append(flag)
+    return prepared
+
+
 def run_uninstaller(
     program: InstalledProgram,
     on_tick=None,
@@ -34,14 +58,11 @@ def run_uninstaller(
     settle: float = 0.0,
 ) -> int:
     """Lanza el desinstalador y espera a que termine. Devuelve el código de salida."""
-    command = build_uninstall_command(program)
-    if command is None:
-        return -1
-
-    resolved = resolve_executable(split_windows_command(command))
+    resolved = resolve_uninstall_command(program)
     if resolved is None:
         return -1
     executable, arguments = resolved
+    arguments = _prepare_arguments(executable, arguments)
 
     working_directory = None
     install_location = (program.install_location or "").strip().strip('"')

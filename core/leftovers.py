@@ -9,6 +9,7 @@ from pathlib import Path
 from core.commandline import resolve_executable, split_windows_command
 from core.models import InstalledProgram, LeftoverItem
 from core.safety import (
+    is_protected_path,
     is_protected_service,
     is_protected_task,
     is_safe_path,
@@ -151,9 +152,12 @@ def _infer_install_location(program: InstalledProgram) -> Path | None:
         return None
 
     executable = Path(resolved[0])
-    if executable.is_file() and is_safe_path(executable.parent):
-        return executable.parent
-    return None
+    parent = executable.parent
+    if not executable.is_file():
+        return None
+    if parent == Path(parent.anchor) or is_protected_path(parent):
+        return None
+    return parent
 
 
 def _scan_folders(
@@ -162,6 +166,7 @@ def _scan_folders(
     items: list[LeftoverItem],
     seen: set[str],
     include_install_location: bool = True,
+    extra_roots: tuple[Path, ...] = (),
 ) -> None:
     if include_install_location:
         install_location = (program.install_location or "").strip().strip('"')
@@ -169,25 +174,23 @@ def _scan_folders(
         if install_path is None or not install_path.is_dir():
             install_path = _infer_install_location(program)
 
-        if (
-            install_path is not None
-            and install_path.is_dir()
-            and is_safe_path(install_path)
-            and not (
-                _is_shared_root(install_path.parent)
+        if install_path is not None and install_path.is_dir():
+            parent = install_path.parent
+            extra = (parent,) if parent != Path(install_path.anchor) else ()
+            if is_safe_path(install_path, extra_roots=extra) and not (
+                _is_shared_root(parent)
                 and not _matches_name(install_path.name, program.name)
-            )
-        ):
-            _add(
-                items,
-                seen,
-                LeftoverItem(
-                    "folder",
-                    str(install_path),
-                    _folder_size(install_path),
-                    "Carpeta de instalación",
-                ),
-            )
+            ):
+                _add(
+                    items,
+                    seen,
+                    LeftoverItem(
+                        "folder",
+                        str(install_path),
+                        _folder_size(install_path),
+                        "Carpeta de instalación",
+                    ),
+                )
 
     for root in search_roots:
         if not root or not root.is_dir():
@@ -203,7 +206,7 @@ def _scan_folders(
                 continue
             if not _matches_name(child.name, program.name):
                 continue
-            if not is_safe_path(child):
+            if not is_safe_path(child, extra_roots=extra_roots):
                 continue
             _add(
                 items,
@@ -231,6 +234,45 @@ def _registry_children(root, path: str, view: int) -> list[str]:
             return names
     except OSError:
         return []
+
+
+def _uninstall_key_path(program: InstalledProgram) -> str | None:
+    hive = (program.hive or "").strip()
+    key_name = (program.key_name or "").strip()
+    if not hive or not key_name:
+        return None
+    return (
+        f"{hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{key_name}"
+    )
+
+
+def _registry_key_exists(path: str) -> bool:
+    parts = [part for part in path.strip().split("\\") if part]
+    if len(parts) < 2:
+        return False
+
+    hive_name = parts[0].upper()
+    view = winreg.KEY_WOW64_64KEY
+    if hive_name.endswith("64"):
+        hive_name = hive_name[:-2]
+    elif hive_name.endswith("32"):
+        hive_name = hive_name[:-2]
+        view = winreg.KEY_WOW64_32KEY
+
+    hive = {
+        "HKLM": winreg.HKEY_LOCAL_MACHINE,
+        "HKCU": winreg.HKEY_CURRENT_USER,
+    }.get(hive_name)
+    if hive is None:
+        return False
+
+    try:
+        with winreg.OpenKey(
+            hive, "\\".join(parts[1:]), 0, winreg.KEY_READ | view
+        ):
+            return True
+    except OSError:
+        return False
 
 
 def _scan_registry(
@@ -416,6 +458,7 @@ def scan_leftovers(
     search_roots: list[Path] | None = None,
     include_system: bool = True,
     include_install_location: bool = True,
+    include_uninstall_key: bool = False,
 ) -> list[LeftoverItem]:
     """Busca restos del programa. Solo lectura: no borra nada."""
     if not normalize_name(program.name):
@@ -424,12 +467,48 @@ def scan_leftovers(
     items: list[LeftoverItem] = []
     seen: set[str] = set()
 
+    roots = (
+        list(search_roots)
+        if search_roots is not None
+        else _default_search_roots()
+    )
+    extra_roots: tuple[Path, ...] = ()
+
+    install_location = (program.install_location or "").strip().strip('"')
+    install_path = Path(install_location) if install_location else None
+    if (
+        include_install_location
+        and search_roots is None
+        and install_path is not None
+        and install_path.is_dir()
+    ):
+        parent = install_path.parent
+        if parent != Path(parent.anchor):
+            extra_roots = (parent,)
+            if not _is_shared_root(parent) and parent not in roots:
+                roots.append(parent)
+
+    if include_uninstall_key:
+        key_path = _uninstall_key_path(program)
+        if key_path and _registry_key_exists(key_path):
+            _add(
+                items,
+                seen,
+                LeftoverItem(
+                    "registry",
+                    key_path,
+                    0,
+                    "Entrada de desinstalación",
+                ),
+            )
+
     _scan_folders(
         program,
-        list(search_roots) if search_roots is not None else _default_search_roots(),
+        roots,
         items,
         seen,
         include_install_location=include_install_location,
+        extra_roots=extra_roots,
     )
 
     if include_system:

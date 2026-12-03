@@ -152,8 +152,14 @@ def _delete_task(name: str) -> None:
         raise OSError(completed.stderr.strip() or completed.stdout.strip())
 
 
-def delete_items(items: list[LeftoverItem]) -> DeleteResult:
-    """Borra de forma definitiva los elementos marcados."""
+def delete_items(
+    items: list[LeftoverItem], extra_roots: tuple[Path, ...] = ()
+) -> DeleteResult:
+    """Borra de forma definitiva los elementos marcados.
+
+    `extra_roots` autoriza carpetas concretas fuera de las raíces habituales,
+    como la instalación de un juego en C:\\Games. Nunca autoriza la raíz.
+    """
     result = DeleteResult()
 
     for item in items:
@@ -179,7 +185,7 @@ def delete_items(items: list[LeftoverItem]) -> DeleteResult:
                 _delete_task(item.path)
             elif item.kind in ("file", "folder"):
                 target = Path(item.path)
-                if not is_safe_path(target):
+                if not is_safe_path(target, extra_roots=extra_roots):
                     result.failed.append(f"{item.path}: ruta protegida")
                     continue
                 if item.kind == "file":

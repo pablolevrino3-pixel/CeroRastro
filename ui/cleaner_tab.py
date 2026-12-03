@@ -153,10 +153,15 @@ class CleanerTab(QWidget):
                 "\nNo había archivos que borrar en las categorías seleccionadas."
             )
         if failed:
+            log_action("Limpieza incompleta: " + " | ".join(failed[:10]))
             lines.append(f"\nNo se pudieron borrar {len(failed)} elemento(s):")
             lines.extend(f"· {failure}" for failure in failed[:8])
             if len(failed) > 8:
                 lines.append(f"… y {len(failed) - 8} más (ver Registro).")
+            lines.append(
+                "\nSi algún archivo sigue en uso, cierra el programa correspondiente "
+                "y vuelve a intentarlo."
+            )
 
         QMessageBox.information(self, "Limpieza completada", "\n".join(lines))
         self.analyze()
