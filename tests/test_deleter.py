@@ -209,6 +209,26 @@ def test_path_entry_is_removed_and_rest_is_preserved(monkeypatch):
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
 
 
+def test_path_entry_removes_only_one_duplicate(monkeypatch):
+    entry = r"C:\Ghost\Foo App"
+    key_path, scope = _temporary_path_scope(
+        monkeypatch,
+        f"{entry};C:\\Windows\\System32;{entry};%USERPROFILE%\\bin",
+    )
+    try:
+        result = delete_items(
+            [LeftoverItem("path", entry, 0, "muerta", scope=scope)]
+        )
+
+        assert result.deleted == 1
+        assert result.failed == []
+        value, kind = _read_test_path(key_path)
+        assert value == f"C:\\Windows\\System32;{entry};%USERPROFILE%\\bin"
+        assert kind == winreg.REG_EXPAND_SZ
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
+
+
 def test_protected_path_entry_is_refused(monkeypatch):
     key_path, scope = _temporary_path_scope(monkeypatch, r"C:\Windows\System32")
     try:
