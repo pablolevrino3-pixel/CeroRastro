@@ -223,10 +223,14 @@ def _delete_path_entry(scope: str, entry: str) -> None:
     ) as key:
         raw, kind = winreg.QueryValueEx(key, "Path")
         parts = str(raw).split(";")
-        kept = [
-            part for part in parts if _normalize_path_entry(part) != target
-        ]
-        if len(kept) == len(parts):
+        kept: list[str] = []
+        removed = False
+        for part in parts:
+            if not removed and _normalize_path_entry(part) == target:
+                removed = True
+                continue
+            kept.append(part)
+        if not removed:
             raise OSError(f"La entrada ya no está en {scope}: {entry}")
         winreg.SetValueEx(key, "Path", 0, kind, ";".join(kept))
 
