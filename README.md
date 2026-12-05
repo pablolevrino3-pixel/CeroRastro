@@ -109,8 +109,9 @@ cambiarlo después desde la barra lateral.
 - **Instalador:** descarga `CeroRastro-Setup-x.y.z.exe` desde la página de
   Releases.
 - **Portable:** `CeroRastro.exe`, sin instalación.
-- El instalador todavía no está firmado, así que SmartScreen puede avisar. La
-  firma gratuita de SignPath está en los planes.
+- El instalador todavía no está firmado, así que SmartScreen puede avisar.
+  Comprueba el SHA-256 publicado en cada release si quieres verificar la
+  descarga.
 
 ## Compilar
 
