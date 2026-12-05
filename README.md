@@ -1,9 +1,9 @@
 # CeroRastro
 
-**English** · [Español](README.es.md)
+**English** · [Español](README.es.md) · [Português](README.pt.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [日本語](README.ja.md)
 
-![GPL-3.0 license](https://img.shields.io/badge/license-GPL--3.0-00c2a8)
-![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
 
 **Uninstall without a trace.**
 
