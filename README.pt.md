@@ -4,8 +4,11 @@
 
 ![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![Tests](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml/badge.svg)](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml)
 
 **Desinstale sem deixar rastros.**
+
+![CeroRastro](assets/screenshot-pt.png)
 
 CeroRastro é um desinstalador profundo para Windows. O desinstalador oficial de
 um programa costuma ir embora sem recolher tudo: ficam pastas, chaves do
@@ -189,6 +192,10 @@ installer/  script do Inno Setup e traduções
 Se o CeroRastro não detectar os restos de um programa, abra uma issue com o nome
 do programa e os caminhos ou chaves que ficaram. Se puder, adicione um teste.
 Sugestões e pull requests são bem-vindos, em espanhol ou inglês.
+
+## Deixe uma estrela
+
+Se o CeroRastro te poupou de limpar restos manualmente, uma estrela no GitHub ajuda mais pessoas a encontrá-lo. Obrigado.
 
 ## Licença
 

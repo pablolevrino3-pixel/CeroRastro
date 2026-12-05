@@ -4,8 +4,11 @@
 
 ![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![Tests](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml/badge.svg)](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml)
 
 **Uninstall without a trace.**
+
+![CeroRastro](assets/screenshot-en.png)
 
 CeroRastro is a deep uninstaller for Windows. A program's official uninstaller
 usually leaves things behind: folders, registry keys, services, scheduled tasks,
@@ -185,6 +188,10 @@ installer/  Inno Setup script and translations
 If CeroRastro doesn't detect a program's leftovers, open an issue with the
 program name and the paths or keys that were left behind. Add a test if you
 can. Suggestions and pull requests are welcome in Spanish or English.
+
+## Star the project
+
+If CeroRastro saved you from leftover files, a star on GitHub helps more people find it. Thank you.
 
 ## License
 

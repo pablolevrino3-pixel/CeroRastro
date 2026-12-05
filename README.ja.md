@@ -4,8 +4,11 @@
 
 ![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![Tests](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml/badge.svg)](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml)
 
 **痕跡を残さずアンインストール。**
+
+![CeroRastro](assets/screenshot-ja.png)
 
 CeroRastro は Windows 向けの深層アンインストーラーです。プログラムの公式
 アンインストーラーは、フォルダー、レジストリキー、サービス、スケジュールされた
@@ -187,6 +190,10 @@ installer/  Inno Setup スクリプトと翻訳
 CeroRastro がプログラムの残存データを検出しない場合は、プログラム名と残った
 パスまたはキーを添えて issue を開いてください。可能ならテストも追加して
 ください。スペイン語または英語での提案や pull request を歓迎します。
+
+## スターをお願いします
+
+CeroRastro が残存データの手動整理を省いてくれたなら、GitHub でスターを付けてもらえると、より多くの人に見つけてもらえます。よろしくお願いします。
 
 ## ライセンス
 

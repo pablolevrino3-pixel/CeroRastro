@@ -4,8 +4,11 @@
 
 ![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![Tests](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml/badge.svg)](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml)
 
 **卸载，不留痕迹。**
+
+![CeroRastro](assets/screenshot-zh.png)
 
 CeroRastro 是一款 Windows 深度卸载工具。程序的官方卸载程序往往会留下东西：
 文件夹、注册表项、服务、计划任务、防火墙规则和快捷方式。CeroRastro 会运行该
@@ -171,6 +174,10 @@ installer/  Inno Setup 脚本和翻译
 如果 CeroRastro 没有检测到某个程序的残留，请提交 issue，写明程序名称以及留下
 的路径或注册表项。如果可以，请添加测试。欢迎用西班牙语或英语提出建议和 pull
 request。
+
+## 点个 Star
+
+如果 CeroRastro 帮你省去了手动清理残留的麻烦，欢迎在 GitHub 上点个 Star，让更多人发现它。谢谢。
 
 ## 许可证
 

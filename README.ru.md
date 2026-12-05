@@ -4,8 +4,11 @@
 
 ![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![Tests](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml/badge.svg)](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml)
 
 **Удаляйте без следов.**
+
+![CeroRastro](assets/screenshot-ru.png)
 
 CeroRastro — глубокий деинсталлятор для Windows. Официальный деинсталлятор
 программы часто уходит, не забирая всё: остаются папки, ключи реестра, службы,
@@ -186,6 +189,10 @@ installer/  скрипт Inno Setup и переводы
 Если CeroRastro не находит остатки программы, создайте issue с названием
 программы и оставшимися путями или ключами. Если можете, добавьте тест.
 Предложения и pull request приветствуются на испанском или английском.
+
+## Поставьте звезду
+
+Если CeroRastro избавил вас от ручной очистки остатков, звезда на GitHub поможет большему числу людей найти его. Спасибо.
 
 ## Лицензия
 
