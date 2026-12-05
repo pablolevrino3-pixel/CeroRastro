@@ -37,10 +37,6 @@ Nada de «elementos optimizados» que no pediste ni de limpiezas silenciosas.
   3. Muestra una vista previa con casillas.
   4. Pide una confirmación simple.
   5. Borra lo seleccionado de forma permanente.
-- Detecta restos por nombre, por alias conocidos (Docker, TikTok) y por carpetas
-  de fabricante con varias versiones (Sports Interactive / Football Manager).
-  También encuentra las partidas guardadas de Football Manager en
-  `Documents\Sports Interactive`.
 - Incluye **Restos de un programa…** para limpiar lo que dejó un programa que ya
   desinstalaste y que por eso ya no aparece en la lista.
 - Limpia entradas muertas del PATH del usuario y del sistema: si una entrada
