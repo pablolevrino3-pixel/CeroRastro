@@ -15,18 +15,17 @@ from PySide6.QtWidgets import (
 )
 
 from core.formatting import format_bytes
-from core.i18n import tr
 from core.models import InstalledProgram, LeftoverItem
 
 KIND_ORDER = ("folder", "file", "registry", "path", "service", "task", "firewall")
-KIND_KEYS = {
-    "folder": "preview.group.folder",
-    "file": "preview.group.file",
-    "registry": "preview.group.registry",
-    "path": "preview.group.path",
-    "service": "preview.group.service",
-    "task": "preview.group.task",
-    "firewall": "preview.group.firewall",
+KIND_LABELS = {
+    "folder": "Carpetas",
+    "file": "Archivos y accesos directos",
+    "registry": "Claves del registro",
+    "path": "Entradas del PATH",
+    "service": "Servicios",
+    "task": "Tareas programadas",
+    "firewall": "Reglas de firewall",
 }
 
 
@@ -35,7 +34,7 @@ class PreviewDialog(QDialog):
         self, program: InstalledProgram, items: list[LeftoverItem], parent=None
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(tr("preview.title"))
+        self.setWindowTitle("Restos encontrados")
         self.resize(860, 560)
         self.program = program
         self.items = items
@@ -45,18 +44,19 @@ class PreviewDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
-        title = QLabel(tr("preview.heading", name=program.name))
+        title = QLabel(f"Restos de «{program.name}»")
         title.setObjectName("PageTitle")
-        subtitle = QLabel(tr("preview.subtitle"))
+        subtitle = QLabel(
+            "Revisa lo que se va a borrar. Desmarca lo que quieras conservar. "
+            "El borrado es definitivo: no hay cuarentena ni vuelta atrás."
+        )
         subtitle.setObjectName("PageSubtitle")
         subtitle.setWordWrap(True)
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(
-            (tr("preview.col.item"), tr("preview.col.detail"), tr("preview.col.size"))
-        )
+        self.tree.setHeaderLabels(["Elemento", "Detalle", "Tamaño"])
         self.tree.setColumnWidth(0, 470)
         self.tree.setColumnWidth(1, 220)
         self.tree.setAlternatingRowColors(True)
@@ -66,16 +66,14 @@ class PreviewDialog(QDialog):
         self.total_label = QLabel("")
         self.total_label.setObjectName("PageSubtitle")
 
-        select_all = QPushButton(tr("preview.select_all"))
-        select_none = QPushButton(tr("preview.select_none"))
+        select_all = QPushButton("Seleccionar todo")
+        select_none = QPushButton("Quitar todo")
         select_all.clicked.connect(lambda: self._set_all(Qt.Checked))
         select_none.clicked.connect(lambda: self._set_all(Qt.Unchecked))
 
         buttons = QDialogButtonBox()
-        cancel = buttons.addButton(tr("common.cancel"), QDialogButtonBox.RejectRole)
-        delete = buttons.addButton(
-            tr("preview.delete"), QDialogButtonBox.AcceptRole
-        )
+        cancel = buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        delete = buttons.addButton("Borrar definitivamente", QDialogButtonBox.AcceptRole)
         delete.setObjectName("Danger")
         delete.setDefault(True)
         cancel.setAutoDefault(False)
@@ -105,11 +103,7 @@ class PreviewDialog(QDialog):
             if not kind_items:
                 continue
             group = QTreeWidgetItem(
-                [
-                    tr(KIND_KEYS.get(kind, kind)),
-                    tr("preview.group_count", count=len(kind_items)),
-                    "",
-                ]
+                [KIND_LABELS.get(kind, kind), f"{len(kind_items)} elemento(s)", ""]
             )
             group.setFlags(
                 group.flags()
@@ -127,6 +121,8 @@ class PreviewDialog(QDialog):
                 child.setFlags(child.flags() | Qt.ItemIsUserCheckable)
                 child.setCheckState(0, Qt.Checked if item.checked else Qt.Unchecked)
                 child.setData(0, Qt.UserRole, self.items.index(item))
+                if item.reason:
+                    child.setToolTip(0, item.reason)
                 group.addChild(child)
 
             group.setExpanded(True)
@@ -174,12 +170,8 @@ class PreviewDialog(QDialog):
         selected = self._checked_items()
         size = sum(item.size_bytes for item in selected)
         self.total_label.setText(
-            tr(
-                "preview.total",
-                selected=len(selected),
-                total=len(self.items),
-                size=format_bytes(size),
-            )
+            f"Seleccionados: {len(selected)} de {len(self.items)} · "
+            f"{format_bytes(size)}"
         )
 
     def selected_items(self) -> list[LeftoverItem]:

@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
 
 from core.cleaner import build_categories, clean, measure
 from core.formatting import format_bytes
-from core.i18n import tr
 from core.logging import log_action
 from ui.workers import ProgressRunner
 
@@ -30,28 +29,29 @@ class CleanerTab(QWidget):
         layout.setContentsMargins(30, 26, 30, 24)
         layout.setSpacing(12)
 
-        title = QLabel(tr("clean.title"))
+        title = QLabel("Limpiar el equipo")
         title.setObjectName("PageTitle")
-        subtitle = QLabel(tr("clean.subtitle"))
+        subtitle = QLabel(
+            "Temporales, cachés y papelera. Nunca se tocan documentos, descargas "
+            "ni perfiles de usuario."
+        )
         subtitle.setObjectName("PageSubtitle")
         layout.addWidget(title)
         layout.addWidget(subtitle)
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(
-            (tr("clean.col.category"), tr("clean.col.what"), tr("clean.col.size"))
-        )
+        self.tree.setHeaderLabels(["Categoría", "Qué se borra", "Tamaño"])
         self.tree.setColumnWidth(0, 250)
         self.tree.setColumnWidth(1, 460)
         self.tree.setAlternatingRowColors(True)
         layout.addWidget(self.tree, 1)
 
         bottom = QHBoxLayout()
-        self.total_label = QLabel(tr("clean.hint"))
+        self.total_label = QLabel("Pulsa «Analizar» para calcular el espacio.")
         self.total_label.setObjectName("PageSubtitle")
-        self.analyze_button = QPushButton(tr("clean.analyze"))
+        self.analyze_button = QPushButton("Analizar")
         self.analyze_button.clicked.connect(self.analyze)
-        self.clean_button = QPushButton(tr("clean.clean"))
+        self.clean_button = QPushButton("Limpiar seleccionado")
         self.clean_button.setObjectName("Primary")
         self.clean_button.clicked.connect(self.clean_selected)
         bottom.addWidget(self.total_label, 1)
@@ -85,8 +85,8 @@ class CleanerTab(QWidget):
     def analyze(self) -> None:
         categories = list(self.categories)
         self.runner.run(
-            tr("clean.analyzing_title"),
-            tr("clean.analyzing_text"),
+            "Analizando",
+            "Calculando el espacio que se puede liberar…",
             lambda: [measure(category) for category in categories],
             self._after_analyze,
         )
@@ -102,17 +102,13 @@ class CleanerTab(QWidget):
             else:
                 item.setText(2, format_bytes(size))
                 total += size
-        self.total_label.setText(
-            tr("clean.recoverable", size=format_bytes(total))
-        )
+        self.total_label.setText(f"Espacio recuperable: {format_bytes(total)}")
 
     def clean_selected(self) -> None:
         selected = self._selected_categories()
         if not selected:
             QMessageBox.information(
-                self,
-                tr("clean.nothing_title"),
-                tr("clean.nothing_text"),
+                self, "Nada seleccionado", "Marca al menos una categoría para limpiar."
             )
             return
 
@@ -121,14 +117,11 @@ class CleanerTab(QWidget):
 
         categories = list(selected)
         log_action(
-            tr(
-                "logmsg.clean_requested",
-                names=", ".join(category.name for category in categories),
-            )
+            "Limpieza solicitada: " + ", ".join(category.name for category in categories)
         )
         self.runner.run(
-            tr("clean.cleaning_title"),
-            tr("clean.cleaning_text"),
+            "Limpiando",
+            "Borrando los archivos seleccionados…",
             lambda: [clean(category) for category in categories],
             self._after_clean,
         )
@@ -136,10 +129,13 @@ class CleanerTab(QWidget):
     def _confirm_clean(self, count: int) -> bool:
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(tr("clean.confirm_title"))
-        box.setText(tr("clean.confirm_text", count=count))
-        accept = box.addButton(tr("clean.confirm_yes"), QMessageBox.AcceptRole)
-        cancel = box.addButton(tr("common.cancel"), QMessageBox.RejectRole)
+        box.setWindowTitle("Limpiar el equipo")
+        box.setText(
+            f"Se van a limpiar {count} categoría(s) de forma permanente.\n\n"
+            "No se tocarán documentos, descargas, escritorio ni contraseñas."
+        )
+        accept = box.addButton("Sí, limpiar", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         box.exec()
         return box.clickedButton() is accept
@@ -149,33 +145,23 @@ class CleanerTab(QWidget):
         deleted = sum(result.deleted for result in results)
         failed = [failure for result in results for failure in result.failed]
 
-        log_action(
-            tr(
-                "logmsg.clean_done",
-                deleted=deleted,
-                size=format_bytes(freed),
-            )
-        )
+        log_action(f"Limpieza: {deleted} elementos, {format_bytes(freed)} liberados")
 
-        lines = [
-            tr("clean.done_deleted", count=deleted),
-            tr("clean.done_freed", size=format_bytes(freed)),
-        ]
+        lines = [f"Elementos eliminados: {deleted}", f"Espacio liberado: {format_bytes(freed)}"]
         if deleted == 0 and not failed:
-            lines.append(tr("clean.done_empty"))
-        if failed:
-            log_action(
-                tr("logmsg.clean_incomplete", failures=" | ".join(failed[:10]))
+            lines.append(
+                "\nNo había archivos que borrar en las categorías seleccionadas."
             )
-            lines.append(tr("clean.done_failed", count=len(failed)))
+        if failed:
+            log_action("Limpieza incompleta: " + " | ".join(failed[:10]))
+            lines.append(f"\nNo se pudieron borrar {len(failed)} elemento(s):")
             lines.extend(f"· {failure}" for failure in failed[:8])
             if len(failed) > 8:
-                lines.append(
-                    tr("clean.done_more", count=len(failed) - 8)
-                )
-            lines.append(tr("clean.done_busy"))
+                lines.append(f"… y {len(failed) - 8} más (ver Registro).")
+            lines.append(
+                "\nSi algún archivo sigue en uso, cierra el programa correspondiente "
+                "y vuelve a intentarlo."
+            )
 
-        QMessageBox.information(
-            self, tr("clean.done_title"), "\n".join(lines)
-        )
+        QMessageBox.information(self, "Limpieza completada", "\n".join(lines))
         self.analyze()

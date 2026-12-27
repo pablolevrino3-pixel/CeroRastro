@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.i18n import tr
 from core.logging import read_log
 
 
@@ -23,15 +22,18 @@ class LogTab(QWidget):
 
         header = QHBoxLayout()
         titles = QVBoxLayout()
-        title = QLabel(tr("log.title"))
+        title = QLabel("Registro")
         title.setObjectName("PageTitle")
-        subtitle = QLabel(tr("log.subtitle"))
+        subtitle = QLabel(
+            "Solo se guarda un historial de acciones para auditoría. "
+            "No se guarda copia de nada de lo borrado."
+        )
         subtitle.setObjectName("PageSubtitle")
         titles.addWidget(title)
         titles.addWidget(subtitle)
         header.addLayout(titles, 1)
 
-        refresh = QPushButton(tr("common.refresh"))
+        refresh = QPushButton("Actualizar")
         refresh.clicked.connect(self.refresh)
         header.addWidget(refresh, 0)
         layout.addLayout(header)
@@ -44,4 +46,4 @@ class LogTab(QWidget):
 
     def refresh(self) -> None:
         content = read_log()
-        self.text.setPlainText(content or tr("log.empty"))
+        self.text.setPlainText(content or "Todavía no hay acciones registradas.")

@@ -8,7 +8,6 @@ import winreg
 from pathlib import Path
 
 from core.commandline import resolve_executable, split_windows_command
-from core.i18n import tr
 from core.models import InstalledProgram, LeftoverItem
 from core.safety import (
     PATH_SCOPES,
@@ -191,10 +190,10 @@ def _is_documents_path(path: Path) -> bool:
 
 def _folder_detail(path: Path, root: Path | None = None) -> str:
     if _is_documents_path(path):
-        return tr("detail.game_data")
+        return "Partidas y datos del juego"
     if root is not None:
-        return tr("detail.rest_in", root=root.name)
-    return tr("detail.vendor_folder")
+        return f"Resto en {root.name}"
+    return "Carpeta del fabricante"
 
 
 def _shared_roots() -> set[str]:
@@ -295,6 +294,7 @@ def _scan_vendor_folder(
                     str(vendor),
                     _folder_size(vendor),
                     _folder_detail(vendor),
+                    reason=f"Raíz del fabricante {vendor.name}",
                 ),
             )
             return
@@ -312,6 +312,7 @@ def _scan_vendor_folder(
                 str(child),
                 _folder_size(child),
                 _folder_detail(child),
+                reason=f"Resto del fabricante {vendor.name}",
             ),
         )
 
@@ -344,7 +345,7 @@ def _scan_folders(
                     "folder",
                     str(install_path),
                     _folder_size(install_path),
-                    tr("detail.install_folder"),
+                    "Carpeta de instalación",
                 ),
             )
 
@@ -470,7 +471,7 @@ def _scan_registry(
                         "registry",
                         f"{label}\\{path}\\{child}",
                         0,
-                        tr("detail.registry_key"),
+                        "Clave del registro",
                     ),
                 )
                 continue
@@ -494,7 +495,7 @@ def _scan_registry(
                         "registry",
                         f"{label}\\{path}\\{child}",
                         0,
-                        tr("detail.vendor_key"),
+                        "Clave del fabricante",
                     ),
                 )
                 continue
@@ -506,7 +507,7 @@ def _scan_registry(
                         "registry",
                         f"{label}\\{path}\\{child}\\{subkey}",
                         0,
-                        tr("detail.registry_key"),
+                        "Clave del registro",
                     ),
                 )
 
@@ -558,7 +559,7 @@ def _scan_shortcuts(
                     "folder",
                     str(entry),
                     _folder_size(entry),
-                    tr("detail.start_menu_folder"),
+                    "Carpeta del menú Inicio",
                 ),
             )
             covered.add(entry)
@@ -580,9 +581,7 @@ def _scan_shortcuts(
             _add(
                 items,
                 seen,
-                LeftoverItem(
-                    "file", str(shortcut), 0, tr("detail.shortcut")
-                ),
+                LeftoverItem("file", str(shortcut), 0, "Acceso directo"),
             )
 
 
@@ -677,7 +676,7 @@ def _scan_services(
                     "service",
                     name,
                     0,
-                    tr("detail.service", display=display or name),
+                    f"Servicio: {display or name}",
                 ),
             )
 
@@ -704,9 +703,7 @@ def _scan_tasks(
         _add(
             items,
             seen,
-            LeftoverItem(
-                "task", full, 0, tr("detail.task")
-            ),
+            LeftoverItem("task", full, 0, "Tarea programada"),
         )
 
 
@@ -736,7 +733,7 @@ def _scan_firewall_rules(
                 "firewall",
                 name,
                 0,
-                tr("detail.firewall", display=display or name),
+                f"Regla de firewall: {display or name}",
             ),
         )
 
@@ -837,15 +834,9 @@ def _scan_path_entries(
                     "path",
                     entry,
                     0,
-                    tr(
-                        "detail.dead_path",
-                        label=(
-                            tr("path.user")
-                            if scope.startswith("HKCU")
-                            else tr("path.system")
-                        ),
-                    ),
+                    f"Entrada muerta en el {label}",
                     scope=scope,
+                    reason=f"Entrada muerta en el {label}",
                 )
             )
 
@@ -897,7 +888,7 @@ def scan_leftovers(
                     "registry",
                     key_path,
                     0,
-                    tr("detail.uninstall_key"),
+                    "Entrada de desinstalación",
                 ),
             )
 

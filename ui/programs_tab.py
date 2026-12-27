@@ -1,14 +1,17 @@
 """Pestaña con todos los programas instalados."""
 
+import csv
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -16,13 +19,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.i18n import tr
 from core.registry_programs import (
     format_size,
     list_installed_programs,
     programs_signature,
 )
 from ui.uninstall_flow import start_leftover_cleanup, start_uninstall
+
+COLUMNS = ("Programa", "Editor", "Versión", "Tamaño", "Instalado", "Ubicación")
 
 
 class ProgramsTab(QWidget):
@@ -38,35 +42,30 @@ class ProgramsTab(QWidget):
 
         header = QHBoxLayout()
         titles = QVBoxLayout()
-        title = QLabel(tr("programs.title"))
+        title = QLabel("Programas instalados")
         title.setObjectName("PageTitle")
-        subtitle = QLabel(tr("programs.subtitle"))
+        subtitle = QLabel(
+            "Todo lo que Windows tiene registrado en este equipo. "
+            "Desinstala por completo, sin dejar restos."
+        )
         subtitle.setObjectName("PageSubtitle")
         titles.addWidget(title)
         titles.addWidget(subtitle)
         header.addLayout(titles, 1)
 
-        self.refresh_button = QPushButton(tr("common.refresh"))
+        self.refresh_button = QPushButton("Actualizar")
         self.refresh_button.clicked.connect(self.refresh)
         header.addWidget(self.refresh_button, 0, Qt.AlignTop)
         layout.addLayout(header)
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("programs.search"))
+        self.search.setPlaceholderText("Buscar por nombre o editor…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.populate)
         layout.addWidget(self.search)
 
-        columns = (
-            tr("programs.col.name"),
-            tr("programs.col.publisher"),
-            tr("programs.col.version"),
-            tr("programs.col.size"),
-            tr("programs.col.installed"),
-            tr("programs.col.location"),
-        )
-        self.table = QTableWidget(0, len(columns))
-        self.table.setHorizontalHeaderLabels(columns)
+        self.table = QTableWidget(0, len(COLUMNS))
+        self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -84,17 +83,23 @@ class ProgramsTab(QWidget):
         layout.addWidget(self.table, 1)
 
         bottom = QHBoxLayout()
-        self.count_label = QLabel(tr("programs.count.loading"))
+        self.count_label = QLabel("Cargando…")
         self.count_label.setObjectName("PageSubtitle")
-        self.leftovers_button = QPushButton(tr("programs.leftovers"))
-        self.leftovers_button.setToolTip(tr("programs.leftovers_tip"))
+        self.leftovers_button = QPushButton("Restos de un programa…")
+        self.leftovers_button.setToolTip(
+            "Busca y borra lo que dejó un programa que ya desinstalaste."
+        )
         self.leftovers_button.clicked.connect(self._on_leftovers)
-        self.uninstall_button = QPushButton(tr("programs.uninstall"))
+        self.uninstall_button = QPushButton("Desinstalar por completo")
         self.uninstall_button.setObjectName("Primary")
         self.uninstall_button.setEnabled(False)
         self.uninstall_button.clicked.connect(self._on_uninstall)
         bottom.addWidget(self.count_label, 1)
         bottom.addWidget(self.leftovers_button)
+        self.export_button = QPushButton("Exportar lista…")
+        self.export_button.setToolTip("Exporta la lista de programas a un archivo CSV.")
+        self.export_button.clicked.connect(self._on_export)
+        bottom.addWidget(self.export_button)
         bottom.addWidget(self.uninstall_button)
         layout.addLayout(bottom)
 
@@ -172,12 +177,9 @@ class ProgramsTab(QWidget):
                     break
 
         total = len(self.programs)
-        if query:
-            self.count_label.setText(
-                tr("programs.count.filtered", visible=len(visible), total=total)
-            )
-        else:
-            self.count_label.setText(tr("programs.count.total", total=total))
+        self.count_label.setText(
+            f"{len(visible)} de {total} programa(s)" if query else f"{total} programa(s)"
+        )
         self._update_button()
 
     def selected_program(self):
@@ -191,7 +193,51 @@ class ProgramsTab(QWidget):
 
     def _update_button(self) -> None:
         program = self.selected_program()
-        self.uninstall_button.setEnabled(bool(program))
+        can = bool(program) and program.can_uninstall
+        self.uninstall_button.setEnabled(can)
+        if program and not program.can_uninstall:
+            self.uninstall_button.setToolTip(
+                "Sin desinstalador registrado: usa «Restos de un programa…»."
+            )
+        else:
+            self.uninstall_button.setToolTip("")
+
+    def _on_export(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar lista de programas",
+            "CeroRastro-programas.csv",
+            "CSV (*.csv)",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(COLUMNS)
+                for program in self.programs:
+                    writer.writerow(
+                        [
+                            program.name,
+                            program.publisher or "",
+                            program.version or "",
+                            format_size(program.estimated_size_kb),
+                            program.install_date or "",
+                            program.install_location or "",
+                        ]
+                    )
+        except OSError as exc:
+            QMessageBox.critical(
+                self,
+                "Error al exportar",
+                f"No se pudo guardar la lista:\n\n{exc}",
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Lista exportada",
+                f"Se exportaron {len(self.programs)} programa(s) a:\n{path}",
+            )
 
     def _on_double_click(self, _index) -> None:
         if self.uninstall_button.isEnabled():
@@ -207,8 +253,8 @@ class ProgramsTab(QWidget):
     def _on_leftovers(self) -> None:
         name, accepted = QInputDialog.getText(
             self,
-            tr("programs.leftovers_title"),
-            tr("programs.leftovers_prompt"),
+            "Restos de un programa",
+            "Nombre del programa que ya desinstalaste:",
         )
         name = name.strip()
         if not accepted or not name:

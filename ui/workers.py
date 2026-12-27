@@ -3,7 +3,6 @@
 from PySide6.QtCore import QObject, QThread, Qt, Signal
 from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
-from core.i18n import tr
 from core.logging import log_action
 
 
@@ -51,14 +50,14 @@ class ProgressRunner(QObject):
             if worker in self._workers:
                 self._workers.remove(worker)
             if isinstance(result, Exception):
-                log_action(tr("logmsg.error", title=title, error=result))
+                log_action(f"ERROR en {title}: {result}")
                 if error_callback is not None:
                     error_callback(result)
                 else:
                     QMessageBox.critical(
                         self.parent_widget,
                         title,
-                        tr("worker.error", error=result),
+                        f"No se pudo completar la operación:\n\n{result}",
                     )
                 return
             callback(result)

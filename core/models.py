@@ -30,6 +30,14 @@ class LeftoverItem:
     detail: str = ""
     checked: bool = True
     scope: str = ""
+    reason: str = ""
+
+
+@dataclass
+class InstalledPackage(InstalledProgram):
+    """Programa de Microsoft Store: añade PackageFamilyName para Remove-AppxPackage."""
+
+    package_family_name: str = ""
 
 
 @dataclass

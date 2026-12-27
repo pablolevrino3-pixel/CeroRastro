@@ -1,5 +1,6 @@
 """Flujo completo: desinstalador oficial, vista previa y borrado definitivo."""
 
+import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -7,7 +8,6 @@ from PySide6.QtWidgets import QMessageBox
 
 from core.deleter import delete_items
 from core.formatting import format_bytes
-from core.i18n import tr
 from core.leftovers import scan_leftovers
 from core.logging import log_action
 from core.models import InstalledProgram, LeftoverItem
@@ -53,42 +53,36 @@ class UninstallFlow(QObject):
 
         box = QMessageBox(self.parent_widget)
         box.setIcon(QMessageBox.Question)
-        box.setWindowTitle(tr("uninstall.confirm_title"))
+        box.setWindowTitle("Desinstalar por completo")
         box.setText(
-            tr(
-                "uninstall.confirm_text",
-                name=self.program.name,
-                command=command,
-            )
+            f"Se ejecutará el desinstalador oficial de «{self.program.name}».\n\n"
+            f"Comando: {command}\n\n"
+            "Cuando termine, CeroRastro buscará los restos y te mostrará una vista "
+            "previa antes de borrar nada de forma permanente."
         )
-        accept = box.addButton(
-            tr("uninstall.confirm_yes"), QMessageBox.AcceptRole
-        )
-        cancel = box.addButton(tr("common.cancel"), QMessageBox.RejectRole)
+        accept = box.addButton("Sí, desinstalar", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         box.exec()
         if box.clickedButton() is not accept:
             self._finish()
             return
 
-        log_action(
-            tr("logmsg.uninstall_start", name=self.program.name)
-        )
+        log_action(f"Inicio de desinstalación: {self.program.name}")
         self.runner.run(
-            tr("uninstall.running_title"),
-            tr("uninstall.running_text", name=self.program.name),
+            "Desinstalando",
+            f"Ejecutando el desinstalador de «{self.program.name}»...",
             lambda: run_uninstaller(self.program, settle=1.5),
             self._after_uninstall,
         )
 
     def _scan_orphan_leftovers(self) -> None:
         """Busca restos de un programa que ya no aparece en el registro."""
-        log_action(
-            tr("logmsg.leftovers_search", name=self.program.name)
-        )
+        log_action(f"Búsqueda de restos de programa ya desinstalado: {self.program.name}")
         self.runner.run(
-            tr("uninstall.orphan_title"),
-            tr("uninstall.orphan_text", name=self.program.name),
+            "Buscando restos",
+            f"Buscando carpetas, registro, servicios y tareas de "
+            f"«{self.program.name}»...",
             lambda: scan_leftovers(
                 self.program,
                 include_install_location=False,
@@ -100,14 +94,16 @@ class UninstallFlow(QObject):
     def _offer_manual_cleanup(self) -> None:
         box = QMessageBox(self.parent_widget)
         box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(tr("uninstall.manual_title"))
+        box.setWindowTitle("Desinstalador no encontrado")
         box.setText(
-            tr("uninstall.manual_text", name=self.program.name)
+            f"No se encontró el desinstalador oficial de «{self.program.name}».\n\n"
+            "Puede que ya esté desinstalado o que su entrada en el registro esté "
+            "rota. CeroRastro puede buscar la carpeta de instalación, la entrada "
+            "de desinstalación y otros restos, mostrártelos y borrarlos de forma "
+            "permanente."
         )
-        accept = box.addButton(
-            tr("uninstall.manual_yes"), QMessageBox.AcceptRole
-        )
-        cancel = box.addButton(tr("common.cancel"), QMessageBox.RejectRole)
+        accept = box.addButton("Sí, buscar y borrar restos", QMessageBox.AcceptRole)
+        cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         box.exec()
         if box.clickedButton() is not accept:
@@ -115,11 +111,11 @@ class UninstallFlow(QObject):
             return
 
         log_action(
-            tr("logmsg.manual_cleanup", name=self.program.name)
+            f"Desinstalador no encontrado; limpieza manual: {self.program.name}"
         )
         self.runner.run(
-            tr("uninstall.orphan_title"),
-            tr("uninstall.manual_scan"),
+            "Buscando restos",
+            "Buscando la carpeta de instalación, el registro y otros restos...",
             lambda: scan_leftovers(
                 self.program,
                 include_install_location=True,
@@ -129,9 +125,7 @@ class UninstallFlow(QObject):
         )
 
     def _after_uninstall(self, code: int) -> None:
-        log_action(
-            tr("logmsg.uninstall_done", name=self.program.name, code=code)
-        )
+        log_action(f"Desinstalador de {self.program.name} terminó con código {code}")
         if code == -1:
             self._offer_manual_cleanup()
             return
@@ -142,15 +136,18 @@ class UninstallFlow(QObject):
         if uninstall_failed:
             box = QMessageBox(self.parent_widget)
             box.setIcon(QMessageBox.Warning)
-            box.setWindowTitle(tr("uninstall.failed_title"))
-            box.setText(tr("uninstall.failed_text", code=code))
-            force = box.addButton(
-                tr("uninstall.force"), QMessageBox.AcceptRole
+            box.setWindowTitle("El desinstalador no terminó bien")
+            box.setText(
+                f"El desinstalador terminó con el código {code}. Puede que lo hayas "
+                "cancelado o que el programa siga instalado.\n\n"
+                "Puedes forzar el borrado completo (carpeta de instalación y "
+                "registro incluidos) o buscar solo restos sueltos."
             )
+            force = box.addButton("Forzar borrado completo", QMessageBox.AcceptRole)
             only_leftovers = box.addButton(
-                tr("uninstall.only_leftovers"), QMessageBox.ActionRole
+                "Buscar solo restos", QMessageBox.ActionRole
             )
-            cancel = box.addButton(tr("common.cancel"), QMessageBox.RejectRole)
+            cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
             box.setDefaultButton(cancel)
             box.exec()
             clicked = box.clickedButton()
@@ -163,8 +160,8 @@ class UninstallFlow(QObject):
                 uninstall_failed = True
 
         self.runner.run(
-            tr("uninstall.scan_title"),
-            tr("uninstall.scan_text"),
+            "Buscando restos",
+            "Buscando carpetas, registro, servicios y tareas que hayan quedado...",
             lambda: scan_leftovers(
                 self.program,
                 include_install_location=include_install,
@@ -178,20 +175,21 @@ class UninstallFlow(QObject):
     def _show_preview(
         self, items: list[LeftoverItem], uninstall_failed: bool = False
     ) -> None:
-        log_action(
-            tr(
-                "logmsg.leftovers_found",
-                name=self.program.name,
-                count=len(items),
-            )
-        )
+        log_action(f"Restos encontrados para {self.program.name}: {len(items)}")
         if not items:
-            message = tr("uninstall.none_text")
+            message = (
+                "No se han encontrado restos de este programa. La desinstalación "
+                "ha quedado limpia."
+            )
             if uninstall_failed:
-                message = tr("uninstall.none_failed_text")
+                message = (
+                    "No se han encontrado restos sueltos, pero el desinstalador no "
+                    "terminó bien. El programa podría seguir instalado; puedes "
+                    "volver a intentarlo con «Forzar borrado completo»."
+                )
             QMessageBox.information(
                 self.parent_widget,
-                tr("uninstall.none_title"),
+                "Sin restos",
                 message,
             )
             self._finish()
@@ -206,8 +204,8 @@ class UninstallFlow(QObject):
         if not selected:
             QMessageBox.information(
                 self.parent_widget,
-                tr("uninstall.nothing_title"),
-                tr("uninstall.nothing_text"),
+                "Nada seleccionado",
+                "No has seleccionado ningún resto, así que no se borrará nada.",
             )
             self._finish()
             return
@@ -217,58 +215,109 @@ class UninstallFlow(QObject):
             self._finish()
             return
 
+        create_restore = self._ask_create_restore_point()
+
         log_action(
-            tr(
-                "logmsg.delete_requested",
-                name=self.program.name,
-                count=len(selected),
-            )
+            f"Borrado solicitado de {self.program.name}: {len(selected)} elementos"
         )
         extra_roots = _extra_roots_for(selected)
+
+        def do_delete() -> tuple:
+            if create_restore:
+                self._create_restore_point(self.program.name)
+            result = delete_items(selected, extra_roots=extra_roots)
+            remaining = scan_leftovers(
+                self.program,
+                include_install_location=False,
+                include_uninstall_key=False,
+            )
+            return result, remaining
+
         self.runner.run(
-            tr("uninstall.delete_title"),
-            tr("uninstall.delete_text"),
-            lambda: delete_items(selected, extra_roots=extra_roots),
+            "Borrando restos",
+            "Borrando los restos seleccionados de forma permanente...",
+            do_delete,
             self._after_delete,
         )
 
-    def _after_delete(self, result) -> None:
+    def _after_delete(self, outcome) -> None:
+        result, remaining = outcome
         log_action(
-            tr(
-                "logmsg.delete_done",
-                name=self.program.name,
-                deleted=result.deleted,
-                failed=len(result.failed),
-                reboot=len(result.pending_reboot),
-            )
+            f"Borrado de {self.program.name}: {result.deleted} eliminados, "
+            f"{len(result.failed)} fallidos, {len(result.pending_reboot)} para reinicio"
         )
 
-        lines = [tr("uninstall.done_deleted", count=result.deleted)]
+        lines = [f"Elementos borrados: {result.deleted}"]
         if result.failed:
-            lines.append(
-                tr("uninstall.done_failed", count=len(result.failed))
-            )
+            lines.append(f"No se pudieron borrar: {len(result.failed)}")
             lines.extend(f"· {failure}" for failure in result.failed[:8])
             if len(result.failed) > 8:
-                lines.append(
-                    tr("uninstall.done_more", count=len(result.failed) - 8)
-                )
+                lines.append(f"… y {len(result.failed) - 8} más (ver Registro).")
         if result.pending_reboot:
             lines.append(
-                tr(
-                    "uninstall.done_reboot",
-                    count=len(result.pending_reboot),
-                )
+                f"Se borrarán al reiniciar: {len(result.pending_reboot)} "
+                "(archivos bloqueados)."
             )
         if not result.failed and not result.pending_reboot:
-            lines.append(tr("uninstall.done_clean"))
+            lines.append("\nNo queda ni un solo rastro seleccionado.")
+
+        if remaining:
+            lines.append("")
+            lines.append(
+                f"Tras el borrado aún quedan {len(remaining)} resto(s) no seleccionado(s):"
+            )
+            lines.extend(
+                f"· {item.path}" for item in remaining[:10]
+            )
+            if len(remaining) > 10:
+                lines.append(f"… y {len(remaining) - 10} más (ver Registro).")
 
         QMessageBox.information(
             self.parent_widget,
-            tr("uninstall.done_title"),
+            "Desinstalación completada",
             "\n".join(lines),
         )
         self._finish()
+
+    # --- Punto de restauración ----------------------------------------------
+
+    def _ask_create_restore_point(self) -> bool:
+        box = QMessageBox(self.parent_widget)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Punto de restauración")
+        box.setText(
+            "¿Quieres crear un punto de restauración del sistema antes de borrar?\n\n"
+            "Te permite deshacer los cambios si algo sale mal. "
+            "Requiere privilegios de administrador."
+        )
+        yes = box.addButton("Sí, crear punto", QMessageBox.YesRole)
+        no = box.addButton("No, continuar", QMessageBox.NoRole)
+        box.setDefaultButton(no)
+        box.exec()
+        return box.clickedButton() is yes
+
+    def _create_restore_point(self, program_name: str) -> None:
+        script = (
+            f"Checkpoint-Computer -Description 'CeroRastro antes de borrar "
+            f"{program_name}' -RestorePointType MODIFY_SETTINGS"
+        )
+        completed = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ],
+            capture_output=True,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if completed.returncode != 0:
+            log_action(
+                f"No se pudo crear punto de restauración para {program_name}: "
+                f"{completed.stderr.strip() or completed.stdout.strip()}"
+            )
 
     def _finish(self) -> None:
         self.finished.emit()

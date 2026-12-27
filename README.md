@@ -1,205 +1,123 @@
 # CeroRastro
 
-**English** · [Español](README.es.md) · [Português](README.pt.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [日本語](README.ja.md)
+Desinstalador profundo y limpiador para Windows. Muestra todos los programas
+instalados, ejecuta su desinstalador oficial, detecta los restos y los borra de
+forma **permanente**. No hay cuarentena, copia de seguridad ni restauración.
 
-![GPL-3.0](https://img.shields.io/badge/GPL--3.0-00c2a8)
-![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
-[![Tests](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml/badge.svg)](https://github.com/pablolevrino3-pixel/CeroRastro/actions/workflows/tests.yml)
-[![Download](https://img.shields.io/badge/Download-CeroRastro%20Setup-00c2a8?style=for-the-badge)](https://github.com/pablolevrino3-pixel/CeroRastro/releases/latest)
+## Qué hace
 
-**Uninstall without a trace.**
+- Lista los programas de escritorio registrados en Windows (64 bits, 32 bits y
+  usuario actual).
+- Actualiza la lista sola: si instalas o desinstalas algo mientras la app está
+  abierta, aparece en pocos segundos sin reiniciar.
+- Busca por nombre o editor.
+- Desinstala por completo:
+  1. Ejecuta el desinstalador oficial.
+  2. Busca carpetas, claves del registro, servicios, tareas, reglas de firewall y
+     accesos directos que hayan quedado.
+  3. Muestra una vista previa con casillas.
+  4. Pide una confirmación simple: **Borrar definitivamente** o **Cancelar** — y,
+     para mayor seguridad, **escribir el nombre exacto del programa**.
+  5. Borra lo seleccionado de forma definitiva.
+- Detecta restos por nombre, por alias conocidos (Docker, TikTok) y por carpetas
+  de fabricante con varias versiones (Sports Interactive / Football Manager).
+  También encuentra datos de partidas en `Documents\Sports Interactive`.
+- Limpia entradas muertas del PATH del usuario y del sistema: si una entrada
+  apunta a una carpeta que ya no existe, la quita sin tocar el resto del valor.
+- Incluye **Restos de un programa…** para limpiar lo que dejó un programa que ya
+  desinstalaste y que por tanto ya no aparece en la lista.
+- Limpia temporales, cachés de navegadores, miniaturas, volcados de fallos,
+  papelera y caché DNS. Nunca toca documentos, descargas ni perfiles.
+- Puede crear un **punto de restauración del sistema** antes de borrar (opcional,
+  desactivado por defecto).
+- Puede **exportar la lista de programas** a CSV desde la pestaña Programas.
 
-![CeroRastro](assets/screenshot-en.png)
+## Qué no hace
 
-CeroRastro is a deep uninstaller for Windows. A program's official uninstaller
-usually leaves things behind: folders, registry keys, services, scheduled tasks,
-firewall rules, and shortcuts. CeroRastro runs that uninstaller, finds what it
-left behind, and shows you the full list before deleting anything. What you
-confirm is gone for good.
+- No limpia el registro a lo loco (solo borra claves de restos identificadas).
+- No desinstala apps de Microsoft Store (v1; el módulo `core/store_apps.py`
+  las enumera y desinstala con PowerShell, listo para integrar en v2).
+- No deja servicios, tareas ni procesos en segundo plano.
+- No guarda copia de lo borrado.
 
-No quarantine. No backup. No restore. No background processes.
+## Requisitos
 
-## The idea
+- Windows 10 u 11.
+- Permisos de administrador para desinstalar de `Program Files` y `HKLM`.
+- Para compilar: Python 3.13 y las dependencias de `requirements.txt`.
 
-Delete for real, but never blindly.
-
-Before every deletion you see exactly what will disappear, with checkboxes to
-keep anything you want. The final confirmation is a simple yes or no. No
-"optimized items" you didn't ask for, no silent cleanups.
-
-## What it does
-
-### Programs
-
-- Lists every desktop program registered in Windows: 64-bit, 32-bit, and
-  current user.
-- The list refreshes itself every few seconds, no restart needed.
-- Search by name or publisher.
-- Uninstalls completely:
-  1. Runs the official uninstaller.
-  2. Finds leftover folders, registry keys, services, tasks, firewall rules, and
-     shortcuts.
-  3. Shows a preview with checkboxes.
-  4. Asks for a simple confirmation.
-  5. Permanently deletes what you selected.
-- Includes **Leftovers from a program…** to clean up after something you already
-  uninstalled, which is why it no longer appears in the list.
-- Cleans dead entries from the user and system PATH: if an entry points to a
-  folder that no longer exists, only that segment is removed and the rest is
-  left untouched.
-
-### Cleaning
-
-14 categories, all optional, each showing how much space it takes before you
-delete anything:
-
-- User and Windows temp files.
-- Browser caches (no passwords, history, or bookmarks).
-- Discord, Slack, Teams, and Spotify caches (no messages or accounts).
-- DirectX, NVIDIA, and AMD shader caches.
-- Explorer thumbnails and icons.
-- Internet cache.
-- Crash dumps and error reports.
-- Delivery Optimization and Windows Update caches.
-- Windows logs (CBS and DISM).
-- Recycle Bin.
-- DNS cache.
-
-It never touches documents, downloads, or user profiles.
-
-### Safety
-
-- A denylist of critical paths and registry keys, checked before every
-  deletion.
-- Deletion only happens inside allowed roots. In vendor folders with multiple
-  versions, only the matching version is scanned and deleted; the rest stays.
-- The only exception inside `Documents` is
-  `Sports Interactive\Football Manager *`, and it always appears in the
-  preview.
-- From PATH, only the exact segment pointing to a missing folder is removed.
-- Locked files are scheduled for deletion on the next reboot.
-- Actions are logged to `%LOCALAPPDATA%\CeroRastro\logs\app.log`, with no
-  copies of what was deleted.
-
-### Privacy
-
-- No telemetry, no accounts, no cloud. Everything happens on your machine.
-- The app leaves no services, tasks, or processes behind when it closes.
-- It keeps no copy of anything it deletes.
-
-## What it doesn't do
-
-- It doesn't clean the registry blindly: it only deletes identified leftover
-  keys.
-- It doesn't uninstall Microsoft Store apps (v1).
-- It doesn't leave anything running in the background.
-- It has no quarantine, backup, or restore. When it deletes, it deletes.
-
-## Languages
-
-Spanish, English, Portuguese (Brazil), French, German, Italian, Russian,
-Simplified Chinese, and Japanese. The installer asks for a language, and the
-app lets you change it later from the sidebar.
-
-## Requirements
-
-- Windows 10 or 11.
-- Administrator rights to uninstall from `Program Files` and `HKLM`.
-
-## Installation
-
-- **Installer:** download `CeroRastro-Setup-x.y.z.exe` from the Releases page.
-- **Portable:** `CeroRastro.exe`, no installation needed.
-- The installer isn't signed yet, so SmartScreen may warn you. Check the
-  SHA-256 published with each release if you want to verify the download.
-
-## Building
-
-### Portable build with PyInstaller
+## Ejecutar desde el código
 
 ```powershell
 py -3.13 -m pip install -r requirements.txt
+py -3.13 main.py
+```
+
+La app pedirá UAC al arrancar. Si se cancela, se abre en modo limitado (solo
+lectura).
+
+### Modo consola (CLI)
+
+```powershell
+# Versión
+py -3.13 main.py --version
+
+# Desinstalar un programa por nombre (sin interfaz, requiere administrador)
+py -3.13 main.py --uninstall "Nombre del programa"
+```
+
+## Compilar el .exe
+
+```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Output: `dist\CeroRastro.exe`, a single file with UAC and no console.
+Resultado: `dist\CeroRastro.exe` (un único archivo, con UAC y sin consola).
 
-### Native build with Nuitka
+## Seguridad
 
-Nuitka compiles the code to C and links it into a native binary. The first
-build downloads MinGW64 and takes a while.
+- Lista negra de rutas y claves críticas comprobada antes de cada borrado.
+- Solo se borran rutas dentro de raíces permitidas y que coincidan con el
+  programa seleccionado. Nunca se toca el raíz del disco, `C:\Windows`,
+  `C:\Program Files`, `C:\Users`, perfiles, `Documents`, `Downloads`, etc.
+- Defensa en profundidad contra enlaces simbólicos y uniones (reparse points):
+  nunca se borra a través de un vínculo plantado.
+- La carpeta de instalación solo se autoriza si está dentro de una raíz
+  permitida o de un `extra_root` explícito (nunca la raíz en sí).
+- Los paquetes portables de winget (`LocalAppData\Microsoft\WinGet\Packages`)
+  solo se borran a nivel del paquete concreto, nunca su raíz.
+- Del PATH solo se quita el segmento exacto que apunta a una carpeta
+  desaparecida. Nunca se borra el valor completo.
+- Archivos bloqueados se programan para borrarse al reiniciar.
+- Tras el borrado, CeroRastro vuelve a escanear y avisa de los restos que aún
+  quedan sin seleccionar.
+- El registro de acciones está en `%LOCALAPPDATA%\CeroRastro\logs\app.log` y no
+  contiene copias de lo eliminado.
 
-```powershell
-py -3.11 -m pip install PySide6 nuitka zstandard ordered-set
-powershell -ExecutionPolicy Bypass -File build_nuitka.ps1
-```
-
-Output: `dist_nuitka\main.dist\CeroRastro.exe`.
-
-> Nuitka 4.x doesn't support `--mingw64` with Python 3.13 or newer. That's why
-> this build uses 64-bit Python 3.11.
-
-### Installer
-
-Install Inno Setup 6 and run:
-
-```powershell
-ISCC.exe installer\CeroRastro.iss
-```
-
-Output: `dist_installer\CeroRastro-Setup-1.0.0.exe`.
-
-The installer includes the app, the uninstaller, the optional desktop shortcut,
-the Start menu entry, and the chosen language. If `dist_nuitka\main.dist`
-exists, it packages the native build; otherwise, the PyInstaller `.exe`.
-Uninstalling also removes the app's settings and logs.
-
-## Tests
+## Pruebas
 
 ```powershell
 py -3.13 -m pytest
 ```
 
-More than 100 automated tests cover program detection, leftovers, deletion,
-cleaning, safety, dialogs, and all 9 languages.
+## Estructura
 
-## If a deletion doesn't work
-
-1. Close any previous CeroRastro instance before opening the new `.exe`.
-2. Review the preview and uncheck anything you want to keep.
-3. Confirm with **Delete permanently**.
-4. If the program is no longer in the list, use **Leftovers from a program…**
-   and type its name.
-5. In the **Clean** tab, check the categories and click **Clean selected**, then
-   confirm with **Yes, clean**.
-6. Check `%LOCALAPPDATA%\CeroRastro\logs\app.log` to see whether the action ran.
-
-## Structure
-
-```text
-core/       logic: registry, leftovers, deletion, cleaning, safety, and languages
-ui/         PySide6 interface
-tests/      pytest tests
-tools/      icon generation
-installer/  Inno Setup script and translations
+```
+core/    lógica: registro, restos, borrado, limpieza, seguridad, Store apps
+ui/      interfaz PySide6
+tests/   pruebas con pytest
+tools/   generación del icono
 ```
 
-## Contributing
+## Cambios recientes (v1.1.0)
 
-If CeroRastro doesn't detect a program's leftovers, open an issue with the
-program name and the paths or keys that were left behind. Add a test if you
-can. Suggestions and pull requests are welcome in Spanish or English.
-
-## Star the project
-
-If CeroRastro saved you from leftover files, a star on GitHub helps more people find it. Thank you.
-
-## License
-
-GPL-3.0. You can use, study, modify, and redistribute CeroRastro as long as
-modified versions remain free and their source stays available. The full text
-is in [LICENSE](LICENSE).
-
-## Author
-
-Pablo Levr · Instagram: [@pablo.levr](https://instagram.com/pablo.levr)
+- Botón «Desinstalar por completo» deshabilitado cuando el programa no tiene
+  desinstalador registrado.
+- Confirmación de borrado escribiendo el nombre exacto del programa.
+- Punto de restauración opcional antes de borrar.
+- Re-escaneo después del borrado para mostrar los restos que aún quedan.
+- Exportación de la lista de programas a CSV.
+- Modo consola con `--version` y `--uninstall`.
+- Bloqueo de borrado a través de enlaces simbólicos y uniones (reparse points).
+- Campo `reason` en los restos detectado (se muestra como tooltip en la vista
+  previa).

@@ -48,35 +48,6 @@ QLabel#StatusBar {
     font-size: 11px;
     padding: 10px 16px;
 }
-QPushButton#AboutButton {
-    background: transparent;
-    border: none;
-    color: #7d818a;
-    text-align: left;
-    padding: 6px 16px 12px 16px;
-    font-size: 11px;
-}
-QPushButton#AboutButton:hover {
-    color: #00c2a8;
-}
-QLabel#AboutTitle {
-    color: #ffffff;
-    font-size: 24px;
-    font-weight: 700;
-}
-QLabel#AboutMuted {
-    color: #8b8f98;
-    font-size: 12px;
-}
-QLabel#AboutText {
-    color: #c9ccd2;
-    font-size: 13px;
-}
-QFrame#AboutLine {
-    background-color: #2c2f34;
-    border: none;
-    max-height: 1px;
-}
 QLabel#PageTitle {
     font-size: 22px;
     font-weight: 700;
@@ -95,29 +66,6 @@ QLineEdit {
 }
 QLineEdit:focus {
     border: 1px solid #00c2a8;
-}
-QComboBox {
-    background-color: #26282d;
-    border: 1px solid #33363c;
-    border-radius: 8px;
-    padding: 6px 10px;
-}
-QComboBox:hover {
-    border: 1px solid #3f434b;
-}
-QComboBox::drop-down {
-    border: none;
-    width: 22px;
-}
-QComboBox QAbstractItemView {
-    background-color: #26282d;
-    border: 1px solid #33363c;
-    selection-background-color: #0e3d37;
-    selection-color: #ffffff;
-}
-QLabel#LanguageLabel {
-    color: #7d818a;
-    font-size: 11px;
 }
 QTableWidget {
     background-color: #202226;

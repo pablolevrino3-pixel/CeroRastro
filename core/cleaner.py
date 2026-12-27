@@ -8,9 +8,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core.i18n import tr
-
-FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+from core.safety import _is_reparse
 
 
 @dataclass
@@ -37,15 +35,6 @@ def _local_appdata() -> Path:
 
 def _roaming_appdata() -> Path:
     return Path(os.environ.get("APPDATA", ""))
-
-
-def _is_reparse(path: Path) -> bool:
-    """True para enlaces simbólicos y uniones: nunca se siguen."""
-    try:
-        attributes = os.lstat(path).st_file_attributes
-    except (OSError, AttributeError):
-        return False
-    return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def _has_reparse_ancestor(path: Path) -> bool:
@@ -280,7 +269,7 @@ def build_categories() -> list[CleanCategory]:
     local = _local_appdata()
     system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
 
-    categories = [
+    return [
         CleanCategory(
             "user_temp",
             "Temporales del usuario",
@@ -387,11 +376,6 @@ def build_categories() -> list[CleanCategory]:
         ),
     ]
 
-    for category in categories:
-        category.name = tr(f"clean.{category.key}.name")
-        category.description = tr(f"clean.{category.key}.desc")
-    return categories
-
 
 def _run(command: list[str]) -> int:
     completed = subprocess.run(
@@ -415,7 +399,7 @@ def _clean_special(category: CleanCategory, result: CleanResult) -> None:
             ]
         )
         if code != 0:
-            result.failed.append(tr("clean.recyclebin_failed"))
+            result.failed.append("No se pudo vaciar la papelera")
         else:
             result.deleted += 1
         return
@@ -423,7 +407,7 @@ def _clean_special(category: CleanCategory, result: CleanResult) -> None:
     if category.special == "dns":
         code = _run(["ipconfig.exe", "/flushdns"])
         if code != 0:
-            result.failed.append(tr("clean.dns_failed"))
+            result.failed.append("No se pudo vaciar la caché DNS")
         else:
             result.deleted += 1
         return
@@ -435,7 +419,7 @@ def _clean_path(path: Path, result: CleanResult) -> None:
         return
 
     if _has_reparse_ancestor(path):
-        result.failed.append(tr("clean.reparse_failed", path=path))
+        result.failed.append(f"{path}: es un enlace o está dentro de uno, no se sigue")
         return
 
     try:

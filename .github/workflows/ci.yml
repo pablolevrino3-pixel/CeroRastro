@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, feature/cerorastro]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          py -${{ matrix.python-version }} -m pip install --upgrade pip
+          py -${{ matrix.python-version }} -m pip install PySide6 pytest pyinstaller pillow
+
+      - name: Run tests
+        run: py -${{ matrix.python-version }} -m pytest
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          py -3.13 -m pip install --upgrade pip
+          py -3.13 -m pip install PySide6 pyinstaller pillow
+
+      - name: Build executable
+        run: powershell -ExecutionPolicy Bypass -File build.ps1

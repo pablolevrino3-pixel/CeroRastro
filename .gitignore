@@ -12,8 +12,3 @@ build_new/
 dist_new/
 build_test/
 dist_test/
-dist_installer/
-dist_nuitka/
-dist_nuitka_smoke/
-dist_nuitka*.log
-installer/CeroRastro-test.iss

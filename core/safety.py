@@ -138,6 +138,36 @@ def _protected_exact() -> tuple[Path, ...]:
     )
 
 
+FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def _is_reparse(path: Path) -> bool:
+    """True para enlaces simbólicos y uniones (junctions): nunca se siguen."""
+    try:
+        attributes = os.lstat(path).st_file_attributes
+    except (OSError, AttributeError):
+        return False
+    return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _contains_reparse(path: Path) -> bool:
+    """True si la ruta o alguno de sus componentes es un enlace o unión.
+
+    Se usa como defensa en profundidad: aunque ``resolve()`` siga el enlace
+    y la destino caiga en una raíz protegida, bloqueamos de plano cualquier
+    ruta que contenga un reparse point para no arriesgarse a borrar a través
+    de un vínculo plantado.
+    """
+    current = path
+    while True:
+        if _is_reparse(current):
+            return True
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+
+
 def _is_game_save_path(path: Path) -> bool:
     """Permite borrar solo los datos de una versión concreta de Football Manager.
 
