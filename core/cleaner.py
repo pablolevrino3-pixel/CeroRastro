@@ -8,7 +8,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+from core.safety import _is_reparse
 
 
 @dataclass
@@ -35,15 +35,6 @@ def _local_appdata() -> Path:
 
 def _roaming_appdata() -> Path:
     return Path(os.environ.get("APPDATA", ""))
-
-
-def _is_reparse(path: Path) -> bool:
-    """True para enlaces simbólicos y uniones: nunca se siguen."""
-    try:
-        attributes = os.lstat(path).st_file_attributes
-    except (OSError, AttributeError):
-        return False
-    return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def _has_reparse_ancestor(path: Path) -> bool:

@@ -1,5 +1,6 @@
 """Flujo completo: desinstalador oficial, vista previa y borrado definitivo."""
 
+import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -214,18 +215,33 @@ class UninstallFlow(QObject):
             self._finish()
             return
 
+        create_restore = self._ask_create_restore_point()
+
         log_action(
             f"Borrado solicitado de {self.program.name}: {len(selected)} elementos"
         )
         extra_roots = _extra_roots_for(selected)
+
+        def do_delete() -> tuple:
+            if create_restore:
+                self._create_restore_point(self.program.name)
+            result = delete_items(selected, extra_roots=extra_roots)
+            remaining = scan_leftovers(
+                self.program,
+                include_install_location=False,
+                include_uninstall_key=False,
+            )
+            return result, remaining
+
         self.runner.run(
             "Borrando restos",
             "Borrando los restos seleccionados de forma permanente...",
-            lambda: delete_items(selected, extra_roots=extra_roots),
+            do_delete,
             self._after_delete,
         )
 
-    def _after_delete(self, result) -> None:
+    def _after_delete(self, outcome) -> None:
+        result, remaining = outcome
         log_action(
             f"Borrado de {self.program.name}: {result.deleted} eliminados, "
             f"{len(result.failed)} fallidos, {len(result.pending_reboot)} para reinicio"
@@ -245,12 +261,63 @@ class UninstallFlow(QObject):
         if not result.failed and not result.pending_reboot:
             lines.append("\nNo queda ni un solo rastro seleccionado.")
 
+        if remaining:
+            lines.append("")
+            lines.append(
+                f"Tras el borrado aún quedan {len(remaining)} resto(s) no seleccionado(s):"
+            )
+            lines.extend(
+                f"· {item.path}" for item in remaining[:10]
+            )
+            if len(remaining) > 10:
+                lines.append(f"… y {len(remaining) - 10} más (ver Registro).")
+
         QMessageBox.information(
             self.parent_widget,
             "Desinstalación completada",
             "\n".join(lines),
         )
         self._finish()
+
+    # --- Punto de restauración ----------------------------------------------
+
+    def _ask_create_restore_point(self) -> bool:
+        box = QMessageBox(self.parent_widget)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Punto de restauración")
+        box.setText(
+            "¿Quieres crear un punto de restauración del sistema antes de borrar?\n\n"
+            "Te permite deshacer los cambios si algo sale mal. "
+            "Requiere privilegios de administrador."
+        )
+        yes = box.addButton("Sí, crear punto", QMessageBox.YesRole)
+        no = box.addButton("No, continuar", QMessageBox.NoRole)
+        box.setDefaultButton(no)
+        box.exec()
+        return box.clickedButton() is yes
+
+    def _create_restore_point(self, program_name: str) -> None:
+        script = (
+            f"Checkpoint-Computer -Description 'CeroRastro antes de borrar "
+            f"{program_name}' -RestorePointType MODIFY_SETTINGS"
+        )
+        completed = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                script,
+            ],
+            capture_output=True,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if completed.returncode != 0:
+            log_action(
+                f"No se pudo crear punto de restauración para {program_name}: "
+                f"{completed.stderr.strip() or completed.stdout.strip()}"
+            )
 
     def _finish(self) -> None:
         self.finished.emit()

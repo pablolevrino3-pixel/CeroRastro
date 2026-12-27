@@ -294,6 +294,7 @@ def _scan_vendor_folder(
                     str(vendor),
                     _folder_size(vendor),
                     _folder_detail(vendor),
+                    reason=f"Raíz del fabricante {vendor.name}",
                 ),
             )
             return
@@ -311,6 +312,7 @@ def _scan_vendor_folder(
                 str(child),
                 _folder_size(child),
                 _folder_detail(child),
+                reason=f"Resto del fabricante {vendor.name}",
             ),
         )
 
@@ -834,6 +836,7 @@ def _scan_path_entries(
                     0,
                     f"Entrada muerta en el {label}",
                     scope=scope,
+                    reason=f"Entrada muerta en el {label}",
                 )
             )
 

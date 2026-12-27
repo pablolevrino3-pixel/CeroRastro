@@ -121,6 +121,8 @@ class PreviewDialog(QDialog):
                 child.setFlags(child.flags() | Qt.ItemIsUserCheckable)
                 child.setCheckState(0, Qt.Checked if item.checked else Qt.Unchecked)
                 child.setData(0, Qt.UserRole, self.items.index(item))
+                if item.reason:
+                    child.setToolTip(0, item.reason)
                 group.addChild(child)
 
             group.setExpanded(True)

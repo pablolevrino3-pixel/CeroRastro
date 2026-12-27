@@ -11,6 +11,7 @@ from pathlib import Path
 from core.models import DeleteResult, LeftoverItem
 from core.safety import (
     PATH_SCOPES,
+    _is_reparse,
     is_protected_path_entry,
     is_protected_registry,
     is_protected_service,
@@ -19,7 +20,6 @@ from core.safety import (
 )
 
 MOVEFILE_DELAY_UNTIL_REBOOT = 0x4
-FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 HIVES = {
     "HKLM": winreg.HKEY_LOCAL_MACHINE,
@@ -69,15 +69,6 @@ def delete_registry_key(path: str) -> None:
         raise PermissionError(f"Clave protegida: {path}")
     root, subkey, view = _split_registry_path(path)
     _delete_key_recursive(root, subkey, view)
-
-
-def _is_reparse(path: Path) -> bool:
-    """True para enlaces simbólicos y uniones: nunca se siguen."""
-    try:
-        attributes = os.lstat(path).st_file_attributes
-    except (OSError, AttributeError):
-        return False
-    return bool(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def _schedule_delete_on_reboot(path: str) -> bool:

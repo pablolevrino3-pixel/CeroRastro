@@ -1,14 +1,17 @@
 """Pestaña con todos los programas instalados."""
 
+import csv
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -93,6 +96,10 @@ class ProgramsTab(QWidget):
         self.uninstall_button.clicked.connect(self._on_uninstall)
         bottom.addWidget(self.count_label, 1)
         bottom.addWidget(self.leftovers_button)
+        self.export_button = QPushButton("Exportar lista…")
+        self.export_button.setToolTip("Exporta la lista de programas a un archivo CSV.")
+        self.export_button.clicked.connect(self._on_export)
+        bottom.addWidget(self.export_button)
         bottom.addWidget(self.uninstall_button)
         layout.addLayout(bottom)
 
@@ -186,7 +193,51 @@ class ProgramsTab(QWidget):
 
     def _update_button(self) -> None:
         program = self.selected_program()
-        self.uninstall_button.setEnabled(bool(program))
+        can = bool(program) and program.can_uninstall
+        self.uninstall_button.setEnabled(can)
+        if program and not program.can_uninstall:
+            self.uninstall_button.setToolTip(
+                "Sin desinstalador registrado: usa «Restos de un programa…»."
+            )
+        else:
+            self.uninstall_button.setToolTip("")
+
+    def _on_export(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar lista de programas",
+            "CeroRastro-programas.csv",
+            "CSV (*.csv)",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(COLUMNS)
+                for program in self.programs:
+                    writer.writerow(
+                        [
+                            program.name,
+                            program.publisher or "",
+                            program.version or "",
+                            format_size(program.estimated_size_kb),
+                            program.install_date or "",
+                            program.install_location or "",
+                        ]
+                    )
+        except OSError as exc:
+            QMessageBox.critical(
+                self,
+                "Error al exportar",
+                f"No se pudo guardar la lista:\n\n{exc}",
+            )
+        else:
+            QMessageBox.information(
+                self,
+                "Lista exportada",
+                f"Se exportaron {len(self.programs)} programa(s) a:\n{path}",
+            )
 
     def _on_double_click(self, _index) -> None:
         if self.uninstall_button.isEnabled():
